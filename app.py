@@ -2,7 +2,7 @@ import sqlite3
 from flask import Flask, render_template, request, redirect, session, abort
 from werkzeug.security import generate_password_hash, check_password_hash
 
-app = Flask(__name__)
+app = Flask(__name__, template_folder="templates")
 app.secret_key = "edutrack_secret_key"
 from edutrack_home import bp
 app.register_blueprint(bp)
@@ -658,6 +658,7 @@ NAV_ITEMS = [
     ("Attendance", "📅", "/attendance"),
     ("Marks", "🎓", "/marks"),
     ("Certificates", "🏆", "/certificates"),
+    ("Fees", "💰", "/fees_feedback"),
     ("Leave", "📝", "/leave"),
     ("Exams", "📋", "/exam_schedule"),
     ("Hall Ticket", "🎫", "/exam_schedule#hall"),
@@ -709,24 +710,178 @@ def unify_sidebar(resp):
         pass
     return resp
 @app.after_request
-def back_button_style(resp):
-    try:
-        if resp.mimetype == "text/html" and not resp.direct_passthrough:
-            html = resp.get_data(as_text=True)
-            js = ("<script>document.addEventListener('DOMContentLoaded',function(){"
-                  "document.querySelectorAll('a,button').forEach(function(a){"
-                  "if(a.textContent.trim().indexOf('Back')<0)return;"
-                  "a.addEventListener('click',function(e){"
-                  "e.preventDefault();"
-                  "location.href='/staff-dashboard';"
-                  "});});});</script>")
-            if "</body>" in html:
-                resp.set_data(html.replace("</body>", js + "</body>"))
-    except Exception as e:
-        print("back_button_style error:", e)
-    return resp
+def add_back_button(response):
+    pages = ('/edit-student/', '/view-student/')
+    if (request.path.startswith(pages)
+            and response.status_code == 200
+            and response.mimetype == 'text/html'):
+        button = (
+            '<a href="/staff-dashboard" style="display:inline-block;'
+            'margin:12px;padding:8px 14px;border:1px solid #534ab7;'
+            'border-radius:10px;color:#534ab7;background:#fff;'
+            'text-decoration:none;">⬅ Back</a>'
+        )
+        html = response.get_data(as_text=True)
+        html = html.replace('</body>', button + '</body>', 1)
+        response.set_data(html)
+    return response
 import sidebar_fix
 sidebar_fix.setup(app)
+
+from flask import Flask, render_template, request, redirect, session, abort, flash, url_for
+FEES = [
+    {"id": 1, "name": "Tuition Fee", "total": 60000, "paid": 60000, "due": "10 Aug 2026"},
+    {"id": 2, "name": "Exam Fee",    "total": 3500,  "paid": 0,     "due": "20 Dec 2026"},
+    {"id": 3, "name": "Bus Fee",     "total": 15000, "paid": 7500,  "due": "30 Dec 2026"},
+]
+PAYMENTS = [
+    {"receipt": "RCP1001", "date": "05 Aug 2026", "fee": "Tuition Fee", "amount": 60000, "mode": "Online"},
+    {"receipt": "RCP1043", "date": "01 Oct 2026", "fee": "Bus Fee",     "amount": 7500,  "mode": "UPI"},
+]
+TEACHERS = [
+    {"id": 1, "name": "Dr. Ramesh",  "subject": "Data Structures"},
+    {"id": 2, "name": "Ms. Priya",   "subject": "DBMS"},
+    {"id": 3, "name": "Mr. Kumar",   "subject": "Operating Systems"},
+    {"id": 4, "name": "Dr. Lakshmi", "subject": "Networks"},
+    {"id": 5, "name": "Mr. Arun",    "subject": "Maths"},
+]
+FEEDBACK_DONE = set()
+
+
+@app.route('/fees_feedback', methods=['GET', 'POST'])
+def fees_feedback():
+    tab = request.args.get('tab', 'summary')
+
+    if request.method == 'POST':
+        action = request.form.get('action')
+
+        if action == 'pay':                      # DEMO payment
+            fee_id = int(request.form['fee_id'])
+            for f in FEES:
+                if f["id"] == fee_id:
+                    f["paid"] = f["total"]
+                    flash(f"{f['name']} payment successful (demo)", "success")
+            return redirect(url_for('fees_feedback', tab='summary'))
+
+        if action == 'feedback':
+            FEEDBACK_DONE.add(int(request.form['teacher_id']))
+            # TODO: rating = request.form['rating'], comment = request.form['comment'] -> DB
+            flash("Feedback submitted. Thank you!", "success")
+            return redirect(url_for('fees_feedback', tab='feedback'))
+
+    total = sum(f["total"] for f in FEES)
+    paid = sum(f["paid"] for f in FEES)
+    return render_template('fees_feedback.html', fees=FEES, payments=PAYMENTS,
+                           teachers=TEACHERS, done=FEEDBACK_DONE,
+                           total=total, paid=paid, balance=total - paid, tab=tab)
+@app.after_request
+def add_fees_link(resp):
+    if resp.mimetype != 'text/html' or resp.direct_passthrough:
+        return resp
+    html = resp.get_data(as_text=True)
+    nav_part = html.split('</nav>')[0]
+    if '<nav' in html and '/fees_feedback' not in nav_part:
+        link = '<a href="/fees_feedback"><span class="ico">💰</span>Fees</a>'
+        html = html.replace('</nav>', link + '</nav>', 1)
+        resp.set_data(html)
+    return resp
+
+
+@app.route('/staff-fees/<int:user_id>', methods=['GET', 'POST'])
+def staff_fees(user_id):
+    if request.method == 'POST':
+        total = request.form.get('total', type=int)
+        paid = request.form.get('paid', type=int)
+        idx = request.form.get('fee_id', type=int)
+        if total is None or paid is None or not 0 <= paid <= total:
+            return f"Error: total={total}, paid={paid}", 400
+        if idx is None or not 0 <= idx < len(FEES):
+            return "Fee not found", 404
+        f = FEES[idx]
+        f["total"], f["paid"] = total, paid
+        key = "due_date" if "due_date" in f else "due"
+        f[key] = request.form.get('due', '')
+        return redirect(url_for('staff_fees', user_id=user_id))
+
+    rows = ""
+    for idx, f in enumerate(FEES):
+        bal = f["total"] - f["paid"]
+        status = "Paid" if bal == 0 else ("Pending" if f["paid"] == 0 else "Partial")
+        due = f.get("due_date") or f.get("due") or ""
+        rows += f"""<tr>
+          <td>{f.get('name') or f.get('type') or 'Fee'}</td>
+          <td><input form="f{idx}" type="number" name="total" value="{f['total']}" min="0"></td>
+          <td><input form="f{idx}" type="number" name="paid" value="{f['paid']}" min="0"></td>
+          <td>₹{bal}</td>
+          <td><input form="f{idx}" name="due" value="{due}"></td>
+          <td>{status}</td>
+          <td><form id="f{idx}" method="POST"><input type="hidden" name="fee_id" value="{idx}"><button>Save</button></form></td>
+        </tr>"""
+
+    grand_total = sum(f["total"] for f in FEES)
+    grand_paid = sum(f["paid"] for f in FEES)
+    return f"""<!DOCTYPE html>
+<html><head><meta charset="UTF-8"><title>Fees - EduTrack</title>
+<style>
+ body{{margin:0;font-family:"Segoe UI",sans-serif;background:#eef1f8}}
+ header{{background:#14245c;color:#fff;padding:16px 32px;display:flex;justify-content:space-between}}
+ header a{{background:#fff;color:#14245c;padding:6px 18px;border-radius:8px;text-decoration:none}}
+ .cards{{display:grid;grid-template-columns:repeat(3,1fr);gap:20px;margin:24px}}
+ .cards div,.box{{background:#fff;padding:20px;border-radius:14px}}
+ .cards b{{display:block;font-size:26px}}
+ .box{{margin:24px;overflow-x:auto}}
+ table{{width:100%;border-collapse:collapse;text-align:left}}
+ th,td{{padding:12px;border-bottom:1px solid #dde}}
+ input{{width:120px;padding:8px}}
+ button{{background:#1d5fd6;color:#fff;border:0;padding:9px 20px;border-radius:8px}}
+</style></head><body>
+<header><b>EduTrack - Fees</b><a href="javascript:history.back()">← Back</a></header><div class="cards">
+ <div>Total Fees<b>₹{grand_total}</b></div>
+ <div>Paid<b>₹{grand_paid}</b></div>
+ <div>Balance<b>₹{grand_total - grand_paid}</b></div>
+</div>
+<div class="box"><table>
+ <tr><th>Fee Type</th><th>Total</th><th>Paid</th><th>Balance</th><th>Due Date</th><th>Status</th><th>Action</th></tr>
+ {rows}
+</table></div>
+</body></html>"""
+@app.route('/staff/student/<int:user_id>')
+def staff_view_student(user_id):
+    if session.get('role') != 'staff':   # match your login
+        return "Staff only", 403
+    s = next((u for u in USERS if u["id"] == user_id), None)
+    if not s:
+        return "Student not found", 404
+    return f"""
+    <a href="/staff-dashboard">← Back</a>
+    <h2>{s['name']}</h2>
+    <p>Email: {s['email']}</p>
+    <p>Department: {s.get('department', '-')}</p>
+    <p>Year: {s.get('year', '-')}</p>
+    """    
+@app.after_request
+def full_width_pages(response):
+    pages = ('/staff-attendance/', '/staff-marks/',
+             '/staff-certificates/', '/staff-leave', '/staff-od')
+    if (request.path.startswith(pages)
+            and response.status_code == 200
+            and response.mimetype == 'text/html'):
+        extra = """
+        <style>
+          body > div, body > main, .card {
+            max-width: none !important;
+            width: auto !important;
+          }
+          .card { margin-left: 24px !important; margin-right: 24px !important; }
+        </style>
+        <script>
+          document.querySelectorAll('div, main, section, form, table').forEach(e => {
+            e.style.maxWidth = 'none';
+          });
+        </script>
+        """
+        response.set_data(response.get_data(as_text=True) + extra)
+    return response
 
 if __name__ == "__main__":
     init_db()

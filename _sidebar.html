@@ -1,0 +1,22 @@
+<aside class="sidebar">
+  <div class="brand">EDUTRACK</div>
+  {% set items = [
+    ('student_home', 'Home', '🏠'),
+    ('dashboard', 'Dashboard', '📊'),
+    ('attendance', 'Attendance', '📅'),
+    ('marks', 'Marks', '🎓'),
+    ('certificates', 'Certificates', '🏆'),
+    ('fees', 'Fees', '💰'),
+    ('leave', 'Leave', '📝'),
+    ('exams', 'Exams', '📋'),
+    ('hall_ticket', 'Hall Ticket', '🎫'),
+    ('events', 'Events', '🎉')
+  ] %}
+  {% for endpoint, label, icon in items %}
+    <a href="{{ url_for(endpoint) }}"
+       class="side-link {% if request.endpoint == endpoint %}active{% endif %}">
+      <span class="icon">{{ icon }}</span>
+      <span>{{ label }}</span>
+    </a>
+  {% endfor %}
+</aside>

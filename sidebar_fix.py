@@ -13,10 +13,12 @@ SCRIPT = """
     ['Attendance', '\\uD83D\\uDCC5', '/attendance'],
     ['Marks', '\\uD83C\\uDF93', '/marks'],
     ['Certificates', '\\uD83C\\uDFC6', '/certificates'],
+    ['Fees', '\\uD83D\\uDCB0', '/fees_feedback'],
     ['Leave', '\\uD83D\\uDCDD', '/leave'],
     ['Exams', '\\uD83D\\uDCCB', '/exam_schedule'],
     ['Hall Ticket', '\\uD83C\\uDFAB', '/exam_schedule#hall'],
-    ['Events', '\\uD83C\\uDF89', '/events']
+    ['Events', '\\uD83C\\uDF89', '/events'],
+   
   ];
 
   function has(el, word) { return el.textContent.indexOf(word) >= 0; }
