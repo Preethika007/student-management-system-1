@@ -32,6 +32,7 @@ def _normalize_db_url(raw):
 DATABASE_URL = _normalize_db_url(os.environ.get("DATABASE_URL"))
 USE_POSTGRES = bool(DATABASE_URL and _PG_AVAILABLE)
 SQLITE_PATH = os.environ.get("SQLITE_PATH", os.path.join(BASE_DIR, "edutrack.db"))
+RESET_DB_ON_START = os.environ.get("RESET_DB_ON_START", "false").lower() == "true"
 
 if _PG_AVAILABLE:
     IntegrityError = (sqlite3.IntegrityError, psycopg2.IntegrityError)
@@ -299,6 +300,15 @@ def init_all_dbs():
         pk = "SERIAL PRIMARY KEY" if USE_POSTGRES else "INTEGER PRIMARY KEY AUTOINCREMENT"
         blob = "BYTEA" if USE_POSTGRES else "BLOB"
         bigint = "BIGINT" if USE_POSTGRES else "INTEGER"
+
+        if not USE_POSTGRES and RESET_DB_ON_START:
+            for suffix in ("", "-wal", "-shm"):
+                path = SQLITE_PATH + suffix
+                if os.path.exists(path):
+                    try:
+                        os.remove(path)
+                    except OSError:
+                        pass
 
         conn = get_conn()
         locked = False
