@@ -124,7 +124,11 @@
               <tr><th>Exam Hall</th><td>: {{ student.hall }}</td></tr>
               <tr><th>Seat No</th><td>: {{ student.seat }}</td></tr>
             </table>
-            <div class="ph">Student<br>Photo</div>
+            {% if student.photo_url %}
+              <img class="ph" style="object-fit:cover;border:1px solid #222" src="{{ student.photo_url }}" alt="Student Photo">
+            {% else %}
+              <div class="ph">Student<br>Photo</div>
+            {% endif %}
           </div>
 
           <div class="scroll">

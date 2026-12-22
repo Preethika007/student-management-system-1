@@ -1,8 +1,10 @@
-"""EduTrack: staff entry form + student home page (Flask blueprint, SQLite)."""
-import os, secrets, sqlite3
+"""EduTrack: staff entry form + student home page (Flask blueprint, unified DB)."""
+import os, secrets
 from datetime import date
 from flask import (Blueprint, abort, current_app, redirect, render_template,
-                   request, send_from_directory, session, url_for)
+                   request, session, url_for)
+
+import db as app_db
 
 bp = Blueprint("edutrack_home", __name__)
 
@@ -42,12 +44,7 @@ CHOICES = {"gender": ["Female", "Male", "Other"], "admission_mode": ["TNEA", "Ma
 MASKED = {"aadhaar", "pan", "passport"}
 
 def db():
-    os.makedirs(current_app.instance_path, exist_ok=True)
-    con = sqlite3.connect(os.path.join(current_app.instance_path, "student_details.db"))
-    con.row_factory = sqlite3.Row
-    cols = ", ".join(f"{f} TEXT" for f in FIELDS if f != "college_id")
-    con.execute(f"CREATE TABLE IF NOT EXISTS details (college_id TEXT PRIMARY KEY, {cols}, photo TEXT)")
-    return con
+    return app_db.get_conn()
 
 def fetch(cid):
     con = db()
@@ -100,17 +97,39 @@ def staff_form():
             if ext not in (".jpg", ".jpeg", ".png"):
                 error = "Photo must be a JPG or PNG file."
             else:
-                folder = os.path.join(current_app.instance_path, "photos")
-                os.makedirs(folder, exist_ok=True)
-                data["photo"] = secrets.token_hex(12) + ext
-                file.save(os.path.join(folder, data["photo"]))
+                new_photo = secrets.token_hex(12) + ext
+                app_db.save_stored_file("photos", new_photo, file.read(), file.mimetype)
+                if old_photo:
+                    app_db.delete_stored_file(
+                        "photos",
+                        old_photo,
+                        legacy_dirs=(os.path.join(current_app.instance_path, "photos"),),
+                    )
+                data["photo"] = new_photo
         if not error:
             cols = FIELDS + ["photo"]
+            assignments = ", ".join(f"{c}=EXCLUDED.{c}" for c in cols if c != "college_id")
             con = db()
-            con.execute(f"INSERT OR REPLACE INTO details ({', '.join(cols)}) "
-                        f"VALUES ({', '.join('?' * len(cols))})", [data[c] for c in cols])
-            con.commit()
+            with con:
+                con.execute(
+                    f"INSERT INTO details ({', '.join(cols)}) "
+                    f"VALUES ({', '.join('?' * len(cols))}) "
+                    f"ON CONFLICT (college_id) DO UPDATE SET {assignments}",
+                    [data[c] for c in cols],
+                )
+                uid_row = None
+                if data.get("email"):
+                    uid_row = con.execute(
+                        "SELECT id FROM users WHERE lower(email)=? AND role='student'",
+                        (data["email"].lower(),),
+                    ).fetchone()
             con.close()
+            app_db.publish_realtime(
+                "staff",
+                "profile_updated",
+                f"Updated details for {data['name']}",
+                student_id=uid_row["id"] if uid_row else None,
+            )
             return redirect(url_for(".staff_form", id=data["college_id"], saved=1))
     return render_template("staff_form.html", sections=SECTIONS, choices=CHOICES, data=data,
                            editing=bool(cid and fetch(cid)), error=error, csrf=csrf(),
@@ -136,4 +155,11 @@ def photo(cid):
     row = fetch(cid)
     if not row or not row.get("photo"):
         abort(404)
-    return send_from_directory(os.path.join(current_app.instance_path, "photos"), row["photo"])
+    resp = app_db.send_stored_file(
+        "photos",
+        row["photo"],
+        legacy_dirs=(os.path.join(current_app.instance_path, "photos"),),
+    )
+    if resp is None:
+        abort(404)
+    return resp

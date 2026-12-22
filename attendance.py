@@ -4,9 +4,10 @@ import certificates   # Certificates page is in its own file
 import leaves         # Leave / OD page is in its own file
 import clubs_events   # Events & Clubs page is in its own file
 import os
-import sqlite3
 from datetime import date, timedelta
 from flask import request, session, redirect
+
+import db as app_db
 
 START = date(2026, 12, 4)   # attendance counting starts from this date
 MIN_PERCENT = 70            # alert comes only below this
@@ -21,9 +22,7 @@ def student():
     return str(sorted(other.items())) if other else None
 
 def db():
-    con = sqlite3.connect(DB)
-    con.execute("CREATE TABLE IF NOT EXISTS checkin(student TEXT, day TEXT, PRIMARY KEY(student, day))")
-    return con
+    return app_db.get_conn()
 
 def present_days(who):
     con = db()
@@ -36,8 +35,24 @@ def mark_present():
     if who and today >= START and today.weekday() != 6:
         con = db()
         with con:
-            con.execute("INSERT OR IGNORE INTO checkin VALUES(?,?)", (who, today.isoformat()))
+            con.execute(
+                "INSERT INTO checkin(student, day) VALUES(?,?) ON CONFLICT (student, day) DO NOTHING",
+                (who, today.isoformat()),
+            )
+            if who.isdigit():
+                days = [START + timedelta(i) for i in range((today - START).days + 1)]
+                days = [d for d in days if d.weekday() != 6]
+                marked = {r[0] for r in con.execute("SELECT day FROM checkin WHERE student=?", (who,))}
+                if days:
+                    pct = round(sum(d.isoformat() in marked for d in days) * 100 / len(days), 1)
+                    con.execute("UPDATE students SET attendance=? WHERE user_id=?", (pct, int(who)))
         con.close()
+        app_db.publish_realtime(
+            "staff",
+            "attendance_marked",
+            "Attendance marked for today",
+            student_id=int(who) if who.isdigit() else None,
+        )
     return redirect("/student-dashboard")
 
 def low_alert(marked):
@@ -45,6 +60,8 @@ def low_alert(marked):
     days = [START + timedelta(i) for i in range((today - START).days + 1)]
     days = [d for d in days if d.weekday() != 6]
     total = len(days)
+    if total == 0:
+        return f'<div class="alert" style="background:#2e7d32">&#10004; Attendance tracking starts {START:%d-%m-%Y}.</div>'
     present = sum(d.isoformat() in marked for d in days)
     if present * 100 >= MIN_PERCENT * total:
         return f'<div class="alert" style="background:#2e7d32">&#10004; Your attendance is {MIN_PERCENT}% or above. You are allowed to write the exam.</div>'
@@ -199,18 +216,14 @@ main{{margin-left:112px;padding:12px;height:calc(100vh - 58px);display:flex;flex
 </main>"""
 
 # ---------------- MARKS & RESULTS PAGE ----------------
-DEMO = True   # True = shows sample marks until real marks are added. Change to False later.
+DEMO = os.environ.get("ENABLE_DEMO_DATA", "false").lower() == "true"
 POINTS = {"O": 10, "A+": 9, "A": 8, "B+": 7, "B": 6, "C": 5, "U": 0}
 
 def esc(x):
     return _html.escape(str(x))
 
 def mdb():
-    con = db()
-    con.execute("CREATE TABLE IF NOT EXISTS marks(student TEXT, exam TEXT, subject TEXT, mark REAL, max_mark REAL)")
-    con.execute("CREATE TABLE IF NOT EXISTS results(student TEXT, semester INTEGER, subject TEXT, grade TEXT, points REAL)")
-    con.execute("CREATE TABLE IF NOT EXISTS grade_dist(scope TEXT, grade TEXT, n INTEGER, PRIMARY KEY(scope, grade))")
-    return con
+    return db()
 
 def seed(con, who):
     if not DEMO:
@@ -227,7 +240,11 @@ def seed(con, who):
               "department": {"O": 12, "A+": 30, "A": 41, "B+": 25, "B": 10, "C": 4, "U": 2}}
     for scope, data in sample.items():
         for g, n in data.items():
-            con.execute("INSERT OR IGNORE INTO grade_dist VALUES(?,?,?)", (scope, g, n))
+            con.execute(
+                "INSERT INTO grade_dist(scope, grade, n) VALUES(?,?,?) "
+                "ON CONFLICT (scope, grade) DO NOTHING",
+                (scope, g, n),
+            )
     con.commit()
 
 CSS = """*{box-sizing:border-box}
@@ -319,17 +336,49 @@ def grade_body(con, who, scope):
     if last:
         gpa = sum(r[0] for r in last) / len(last)
         mine = next((g for g, pt in POINTS.items() if round(gpa) >= pt), "U")
-    dist = dict(con.execute("SELECT grade,n FROM grade_dist WHERE scope=?", (scope,)).fetchall())
+
+    # Compute real-time distribution from stored student results
+    dist = {}
+    if who.isdigit():
+        me = con.execute(
+            "SELECT u.mentor_id, s.department, s.year FROM users u "
+            "LEFT JOIN students s ON s.user_id = u.id WHERE u.id = ?",
+            (int(who),),
+        ).fetchone()
+        if me:
+            if scope == "department" and me["department"]:
+                rows = con.execute(
+                    "SELECT r.grade, COUNT(*) FROM results r "
+                    "JOIN students s ON CAST(s.user_id AS TEXT) = r.student "
+                    "WHERE LOWER(COALESCE(s.department,'')) = LOWER(?) GROUP BY r.grade",
+                    (me["department"],),
+                ).fetchall()
+                dist = {r[0]: int(r[1]) for r in rows}
+            elif scope == "class" and me["mentor_id"]:
+                rows = con.execute(
+                    "SELECT r.grade, COUNT(*) FROM results r "
+                    "JOIN users u ON CAST(u.id AS TEXT) = r.student "
+                    "WHERE u.mentor_id = ? GROUP BY r.grade",
+                    (me["mentor_id"],),
+                ).fetchall()
+                dist = {r[0]: int(r[1]) for r in rows}
+    if not dist:
+        rows = con.execute("SELECT grade, COUNT(*) FROM results GROUP BY grade").fetchall()
+        dist = {r[0]: int(r[1]) for r in rows}
+    if not dist and DEMO:
+        dist = dict(con.execute("SELECT grade,n FROM grade_dist WHERE scope=?", (scope,)).fetchall())
+
     top = max(dist.values()) if dist and max(dist.values()) else 1
     bars = ""
     for g in POINTS:
         n = dist.get(g, 0)
-        me = " me" if g == mine else ""
-        bars += f'<div class="bar"><span>{g}</span><div class="fill{me}" style="width:{n * 100 / top:.0f}%"></div><b>{n}</b></div>'
+        me_cls = " me" if g == mine else ""
+        bars += f'<div class="bar"><span>{g}</span><div class="fill{me_cls}" style="width:{n * 100 / top:.0f}%"></div><b>{n}</b></div>'
     label = "Class" if scope == "class" else "Department"
+    empty_note = "" if dist else '<small class="note">No semester results recorded yet.</small>'
     return (f'<div class="pills">{switch}</div>'
             f'<div class="mine">Your grade: <b>{mine}</b> &nbsp; <small>(yellow bar)</small></div>'
-            f'<b>{label} grade distribution</b>{bars}')
+            f'<b>{label} grade distribution</b>{bars}{empty_note}')
 
 def marks_page():
     who = student()

@@ -61,7 +61,7 @@
 
 <div class="wrap">
 
-  <div class="stats">
+  <div class="stats" id="staff-stats">
     <div class="stat"><small>Total students</small><b>{{ total }}</b></div>
     <div class="stat"><small>Active</small><b class="green">{{ active }}</b></div>
     <div class="stat"><small>Inactive</small><b class="amber">{{ inactive }}</b></div>
@@ -70,7 +70,7 @@
 
   {% set dept_items = dept_counts.items() | list if dept_counts is mapping else (dept_counts or []) %}
   {% set max_dept = (dept_items | map(attribute=1) | list | max) if dept_items else 1 %}
-  <div class="card">
+  <div class="card" id="staff-depts">
     <h3>Students by department</h3>
     {% for name, count in dept_items %}
       <div class="bar">
@@ -84,6 +84,7 @@
   </div>
 
   {% set low_list = stats['low'] if stats and stats['low'] is defined else [] %}
+  <div id="staff-low-wrap">
   {% if low_list %}
   <div class="alert">
     <h3>Low attendance (below 75%)</h3>
@@ -95,13 +96,20 @@
     {% endfor %}
   </div>
   {% endif %}
+  </div>
 
   <div class="tools">
     <form method="GET">
       <input type="text" name="q" value="{{ q }}" placeholder="Search name, email, department">
       <button class="btn">Search</button>
     </form>
-<a href="/staff-fees" class="btn">Fees</a>  </div>
+    <a href="/add-mentees" class="btn add">+ Add Mentees</a>
+    <a href="/staff/students" class="btn">Student Profiles</a>
+    <a href="/staff-fees" class="btn">Fees</a>
+    <a href="/staff_exams" class="btn">Exams &amp; Hall Tickets</a>
+    <a href="/staff-leaves" class="btn">Leave / OD</a>
+    <a href="/staff-events" class="btn">Events &amp; Clubs</a>
+  </div>
 
   <div class="card" style="padding:0">
     <div class="scroll">
@@ -109,7 +117,7 @@
         <thead>
           <tr><th>#</th><th>Name</th><th>Email</th><th>Department</th><th>Year</th><th>Attendance</th><th>Status</th><th>Actions</th></tr>
         </thead>
-        <tbody>
+        <tbody id="staff-students-body">
         {% for s in students %}
           <tr>
             <td>{{ loop.index }}</td>

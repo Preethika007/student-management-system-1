@@ -1,7 +1,8 @@
 import html
 import os
-from flask import request, session, redirect, abort, send_from_directory
+from flask import request, session, redirect, abort
 
+import db as app_db
 import certificates   # your certificates.py
 import leaves         # your leaves.py
 from staff_records import page, my_student
@@ -39,6 +40,12 @@ def staff_certificates(user_id):
                             "VALUES(?,?,?,?,?,?,?,?)",
                             (who, kind, title, cat, f.get("day", "")[:10], f.get("note", "")[:200], "", ""))
             con.close()
+            app_db.publish_realtime(
+                "staff",
+                "certificate_added",
+                f"Certificate added for {name}: {title}",
+                student_id=user_id,
+            )
         return redirect("/staff-certificates/%d?saved=1" % user_id)
 
     con = certificates.ddb()
@@ -79,7 +86,10 @@ def staff_cert_file(doc_id):
     con.close()
     if not row or not row[1] or not row[0].isdigit() or my_student(int(row[0])) is None:
         abort(404)
-    return send_from_directory(certificates.UP, row[1])
+    resp = app_db.send_stored_file("certs", row[1], legacy_dirs=(certificates.UP,))
+    if resp is None:
+        abort(404)
+    return resp
 
 
 def staff_cert_delete(user_id, doc_id):
@@ -92,11 +102,14 @@ def staff_cert_delete(user_id, doc_id):
         with con:
             con.execute("DELETE FROM docs WHERE id=?", (doc_id,))
         if row[0]:
-            try:
-                os.remove(os.path.join(certificates.UP, row[0]))
-            except OSError:
-                pass
+            app_db.delete_stored_file("certs", row[0], legacy_dirs=(certificates.UP,))
     con.close()
+    app_db.publish_realtime(
+        "staff",
+        "certificate_deleted",
+        f"Certificate deleted for {name}",
+        student_id=user_id,
+    )
     return redirect("/staff-certificates/%d?saved=1" % user_id)
 
 
@@ -144,6 +157,12 @@ def staff_leave_decide(user_id, lid):
         con.execute("UPDATE leaves SET status=?, remark=? WHERE id=? AND student=? AND status='Pending'",
                     (action, request.form.get("remark", "").strip()[:150], lid, str(user_id)))
     con.close()
+    app_db.publish_realtime(
+        "staff",
+        "leave_decided",
+        f"Leave request {action.lower()}",
+        student_id=user_id,
+    )
     return redirect("/staff-leave/%d?saved=1" % user_id)
 
 

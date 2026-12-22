@@ -6,8 +6,9 @@ It is connected automatically by clubs_events.py, nothing else to do.
 from datetime import date
 from flask import request, redirect
 
+import db as app_db
 import leaves
-from leaves import is_staff, esc, nice
+from leaves import is_staff, esc, nice, pill
 from clubs_events import db, CSS, post_btn
 
 
@@ -87,9 +88,15 @@ def staff_events():
     cl_table = (f'<table><tr><th>Club</th><th>Coordinator</th><th>Members</th><th></th></tr>{tr}</table>'
                 if tr else "<p>No clubs yet.</p>")
     people = sorted({r[0] for r in con.execute("SELECT student FROM event_reg UNION SELECT student FROM club_members")})
+    student_names = {
+        str(r["id"]): r["name"]
+        for r in con.execute("SELECT id, name FROM users WHERE role='student'").fetchall()
+    }
     sel = request.args.get("student", "")
     opts = '<option value="">Select student</option>' + "".join(
-        f'<option value="{esc(p)}"{" selected" if p == sel else ""}>{esc(p)}</option>' for p in people)
+        f'<option value="{esc(p)}"{" selected" if p == sel else ""}>{esc(student_names.get(str(p), p))}</option>'
+        for p in people
+    )
     track = ('<b>Track a student</b><form method="get" action="/staff-events" class="row" style="margin-top:10px">'
              f'<select name="student" style="height:40px;border:1px solid #b8bfd0;border-radius:8px;padding:0 10px">{opts}</select>'
              '<button class="btn">View</button></form>')
@@ -113,6 +120,7 @@ def add_club():
         con.execute("INSERT INTO clubs(name,descr,coordinator) VALUES(?,?,?)",
                     (name, request.form.get("descr", "").strip()[:250], request.form.get("coordinator", "").strip()[:80]))
     con.close()
+    app_db.publish_realtime("global", "club_added", f"New club added: {name}")
     return redirect("/staff-events?msg=Club added")
 
 
@@ -138,6 +146,7 @@ def add_event():
                     (title, cid, day, request.form.get("time", "")[:5], request.form.get("venue", "").strip()[:100],
                      request.form.get("descr", "").strip()[:300], deadline))
     con.close()
+    app_db.publish_realtime("global", "event_added", f"New event published: {title}")
     return redirect("/staff-events?msg=Event added")
 
 
@@ -149,6 +158,7 @@ def delete_event(eid):
         con.execute("DELETE FROM event_reg WHERE event_id=?", (eid,))
         con.execute("DELETE FROM events WHERE id=?", (eid,))
     con.close()
+    app_db.publish_realtime("global", "event_deleted", "Event removed")
     return redirect("/staff-events?msg=Event deleted")
 
 
@@ -161,6 +171,7 @@ def delete_club(cid):
         con.execute("UPDATE events SET club_id=NULL WHERE club_id=?", (cid,))
         con.execute("DELETE FROM clubs WHERE id=?", (cid,))
     con.close()
+    app_db.publish_realtime("global", "club_deleted", "Club removed")
     return redirect("/staff-events?msg=Club deleted")
 
 

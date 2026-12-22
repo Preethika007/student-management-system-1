@@ -27,10 +27,6 @@
                     <option value="staff">I am a staff member</option>
                 </select>
 
-            <div id="staffBox" style="display:none;">
-                <input type="text" name="staff_code" ...>
-            </div>
-
                 <div id="staffBox" style="display:none;">
                     <input type="text" name="staff_code" class="form-control mb-3" placeholder="Staff code">
                 </div>
@@ -45,8 +41,8 @@
         var role = document.getElementById("role");
         function toggleBoxes() {
             var isStaff = role.value === "staff";
-            document.getElementById("studentBox").style.display = isStaff ? "none" : "block";
-            document.getElementById("staffBox").style.display = isStaff ? "block" : "none";
+            var staffBox = document.getElementById("staffBox");
+            if (staffBox) staffBox.style.display = isStaff ? "block" : "none";
         }
         role.addEventListener("change", toggleBoxes);
         toggleBoxes();

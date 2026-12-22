@@ -1,15 +1,24 @@
-import sqlite3
-from flask import Flask, render_template, request, redirect, session, abort
+import html as _html
+import os
+import re
+from datetime import date, datetime
+from flask import Flask, render_template, request, redirect, session, abort, flash, url_for, jsonify
 from werkzeug.security import generate_password_hash, check_password_hash
 
+import db as app_db
+
 app = Flask(__name__, template_folder="templates")
-app.secret_key = "edutrack_secret_key"
+app.secret_key = os.environ.get("SECRET_KEY", "edutrack_secret_key")
+
+# Initialize unified DB (Railway PostgreSQL via DATABASE_URL, or local SQLite fallback)
+app_db.init_all_dbs()
+
 from edutrack_home import bp
 app.register_blueprint(bp)
 
 # Staff must type this code on the Register page to create a staff account.
 # Change it to your own secret and share it only with staff.
-STAFF_CODE = "EDU-STAFF-2026"
+STAFF_CODE = os.environ.get("STAFF_CODE", "EDU-STAFF-2026")
 
 DEFAULT_STAFF_EMAIL = "staff@edutrack.com"
 
@@ -25,66 +34,11 @@ STUDENT_COLUMNS = {
 
 # ---------------------------------------------------------------- database
 def get_db():
-    conn = sqlite3.connect("database.db")
-    conn.row_factory = sqlite3.Row
-    return conn
-
-
-def add_missing_columns(c, table, wanted):
-    existing = [row[1] for row in c.execute("PRAGMA table_info(%s)" % table)]
-    for name, col_type in wanted.items():
-        if name not in existing:
-            c.execute("ALTER TABLE %s ADD COLUMN %s %s" % (table, name, col_type))
+    return app_db.get_conn()
 
 
 def init_db():
-    conn = get_db()
-    c = conn.cursor()
-    c.execute("""CREATE TABLE IF NOT EXISTS users (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        name TEXT NOT NULL,
-        email TEXT UNIQUE NOT NULL,
-        password TEXT NOT NULL,
-        role TEXT NOT NULL,
-        active INTEGER DEFAULT 1,
-        mentor_id INTEGER
-    )""")
-    c.execute("""CREATE TABLE IF NOT EXISTS students (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        user_id INTEGER,
-        name TEXT NOT NULL,
-        email TEXT NOT NULL,
-        department TEXT,
-        year TEXT,
-        phone TEXT
-    )""")
-    add_missing_columns(c, "users", {"active": "INTEGER DEFAULT 1", "mentor_id": "INTEGER"})
-    add_missing_columns(c, "students", STUDENT_COLUMNS)
-
-    default_users = [
-        ("Admin Staff", DEFAULT_STAFF_EMAIL, "staff123", "staff"),
-        ("Student One", "student@edutrack.com", "student123", "student"),
-    ]
-    for name, email, pwd, role in default_users:
-        if c.execute("SELECT 1 FROM users WHERE email = ?", (email,)).fetchone() is None:
-            c.execute(
-                "INSERT INTO users (name, email, password, role, active) VALUES (?, ?, ?, ?, 1)",
-                (name, email, generate_password_hash(pwd), role),
-            )
-
-    # Students that existed before mentors: give them to the default staff account.
-    c.execute(
-        """UPDATE users SET mentor_id = (SELECT id FROM users WHERE email = ?)
-           WHERE role = 'student' AND mentor_id IS NULL""",
-        (DEFAULT_STAFF_EMAIL,),
-    )
-    # Old student rows without user_id: link them to the user with the same email.
-    c.execute(
-        """UPDATE students SET user_id = (SELECT id FROM users WHERE users.email = students.email)
-           WHERE user_id IS NULL"""
-    )
-    conn.commit()
-    conn.close()
+    app_db.init_all_dbs()
 
 
 # ----------------------------------------------------------------- helpers
@@ -173,15 +127,19 @@ def build_stats(students):
     avg_att = round(sum(values) / len(values), 1) if values else 0
 
     dept_counts = {}
+    low = []
     for s in students:
         dept = " ".join((s["department"] or "").split()).upper() or "NOT SET"
         dept_counts[dept] = dept_counts.get(dept, 0) + 1
+        if s["attendance"] is not None and s["attendance"] < 75:
+            low.append(s)
     return {
         "total": total,
         "active": active,
         "inactive": inactive,
         "avg_att": avg_att,
         "dept_counts": dept_counts,
+        "low": low,
     }
 
 
@@ -235,8 +193,6 @@ def do_login(role, template, dashboard):
         conn.close()
         if user is None:
             error = "No %s account found with this email" % role
-        if user is None:
-            error = "No %s account found with this email" % role
         elif not verify_password(user["password"], password):
             error = "Wrong password"
         elif user["active"] == 0:
@@ -246,6 +202,7 @@ def do_login(role, template, dashboard):
             session["user_id"] = user["id"]
             session["role"] = role
             session["email"] = email
+            session["name"] = user["name"]
             return redirect(dashboard)
     return render_template(template, error=error, info=info)
 
@@ -298,10 +255,11 @@ def register():
                 )
                 conn.commit()
                 conn.close()
+                app_db.publish_realtime("staff", "user_registered", f"New {role} registered: {name}")
                 if role == "staff":
                     return redirect("/staff-login")
                 return redirect("/student-login?registered=1")
-            except sqlite3.IntegrityError:
+            except app_db.IntegrityError:
                 error = "This email is already registered"
         conn.close()
         return render_template("register.html", mentors=mentors, error=error)
@@ -327,7 +285,11 @@ def staff_dashboard():
     sql = PROFILE_SQL + " WHERE u.role = 'student' AND u.mentor_id = ?"
     params = [session["user_id"]]
     if q:
-        sql += " AND (u.name LIKE ? OR u.email LIKE ? OR s.department LIKE ?)"
+        sql += (
+            " AND (LOWER(COALESCE(u.name,'')) LIKE LOWER(?) "
+            "OR LOWER(COALESCE(u.email,'')) LIKE LOWER(?) "
+            "OR LOWER(COALESCE(s.department,'')) LIKE LOWER(?))"
+        )
         params += ["%" + q + "%"] * 3
     sql += " ORDER BY u.id DESC"
     students = conn.execute(sql, params).fetchall()
@@ -354,20 +316,26 @@ def add_mentees():
         return redirect("/staff-login")
     conn = get_db()
     if request.method == "POST":
-        for sid in request.form.getlist("student_ids"):
-            conn.execute(
-                "UPDATE users SET mentor_id = ? "
-                "WHERE id = ? AND role = 'student' AND mentor_id IS NULL",
-                (session["user_id"], sid))
+        added_ids = []
+        for raw_sid in request.form.getlist("student_ids"):
+            sid = to_number(raw_sid, int)
+            if sid is not None:
+                conn.execute(
+                    "UPDATE users SET mentor_id = ? "
+                    "WHERE id = ? AND role = 'student' AND mentor_id IS NULL",
+                    (session["user_id"], sid))
+                added_ids.append(sid)
         conn.commit()
         conn.close()
+        for sid in added_ids:
+            app_db.publish_realtime("staff", "mentee_added", "Mentor assigned", student_id=sid)
         return redirect("/staff-dashboard")
     q = request.args.get("q", "").strip()
     rows = conn.execute(
         "SELECT u.id, u.name, u.email, s.department FROM users u "
         "LEFT JOIN students s ON s.user_id = u.id "
         "WHERE u.role = 'student' AND u.mentor_id IS NULL "
-        "AND (u.name LIKE ? OR u.email LIKE ?)",
+        "AND (LOWER(COALESCE(u.name,'')) LIKE LOWER(?) OR LOWER(COALESCE(u.email,'')) LIKE LOWER(?))",
         (f"%{q}%", f"%{q}%")).fetchall()
     conn.close()
     return render_template("add_mentees.html", students=rows, q=q)
@@ -404,6 +372,7 @@ def edit_student(user_id):
         )
         conn.commit()
         conn.close()
+        app_db.publish_realtime("staff", "student_updated", f"Updated academic profile for {name}", student_id=user_id)
         return redirect("/staff-dashboard")
     mentors = get_staff_list(conn)
     conn.close()
@@ -439,6 +408,7 @@ def toggle_student(user_id):
     )
     conn.commit()
     conn.close()
+    app_db.publish_realtime("staff", "student_toggled", "Student status updated", student_id=user_id)
     return redirect(request.referrer or "/staff-dashboard")
 
 
@@ -451,6 +421,9 @@ def delete_student(user_id):
         conn.execute("DELETE FROM students WHERE user_id = ?", (user_id,))
         conn.execute("DELETE FROM users WHERE id = ?", (user_id,))
         conn.commit()
+        conn.close()
+        app_db.publish_realtime("staff", "student_deleted", "Student removed", student_id=user_id)
+        return redirect("/staff-dashboard")
     conn.close()
     return redirect("/staff-dashboard")
 
@@ -484,6 +457,7 @@ def edit_profile():
         )
         conn.commit()
         conn.close()
+        app_db.publish_realtime("staff", "profile_updated", "Student updated profile", student_id=session["user_id"])
         return redirect("/student-dashboard")
     conn.close()
     return render_template("student_form.html", mode="self", s=me, p=me, error=None, mentors=[])
@@ -515,57 +489,59 @@ import staff_records
 staff_records.setup(app)
 import staff_more
 staff_more.setup(app)
-import os
-import sqlite3
-from datetime import date, datetime
-from flask import request, redirect, session, render_template
-
-EXAM_DB = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'exams.db')
-
 def exam_db():
-    conn = sqlite3.connect(EXAM_DB)
-    conn.row_factory = sqlite3.Row
-    return conn
+    return app_db.get_conn()
 
-def init_exam_db():
-    conn = exam_db()
-    conn.execute("""CREATE TABLE IF NOT EXISTS exams (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        code TEXT, subject TEXT, exam_date TEXT, session TEXT, time TEXT)""")
-    conn.execute("""CREATE TABLE IF NOT EXISTS hall_requests (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        reg_no TEXT, student_name TEXT, status TEXT, reason TEXT, requested_at TEXT)""")
-    conn.commit()
-    conn.close()
 
-init_exam_db()
+def get_exam_student_context(conn, user_id):
+    profile = get_profile(conn, user_id)
+    email = (profile["email"] if profile else session.get("email") or "").lower()
+    details = None
+    if email:
+        details = conn.execute(
+            "SELECT * FROM details WHERE lower(email) = ?", (email,)
+        ).fetchone()
+    reg_no = (
+        (details["reg_no"] if details and details["reg_no"] else None)
+        or (details["college_id"] if details and details["college_id"] else None)
+        or f"STU-{user_id}"
+    )
+    name = (profile["name"] if profile else None) or session.get("name") or "Student"
+    dept = (
+        (profile["department"] if profile and profile["department"] else None)
+        or (details["department"] if details and details["department"] else None)
+        or "Not set"
+    )
+    year = (profile["year"] if profile and profile["year"] else None) or "Not set"
+    photo_url = (
+        url_for("edutrack_home.photo", cid=details["college_id"])
+        if details and details["college_id"] and details["photo"]
+        else None
+    )
+    return {
+        "name": name,
+        "reg_no": reg_no,
+        "dept": dept,
+        "year": year,
+        "exam": "Semester Examination",
+        "hall": "To be assigned",
+        "seat": reg_no,
+        "photo_url": photo_url,
+    }
 
-def current_reg_no():
-    return session.get('reg_no') or session.get('student_id') or '2023CS001'
-
-def current_student_name():
-    return session.get('name') or session.get('student_name') or 'Student Name'
-
-def is_staff():
-    return True
 
 @app.route('/exam_schedule')
 def exam_schedule():
-    reg_no = current_reg_no()
-    student = {
-        "name": current_student_name(),
-        "reg_no": reg_no,
-        "dept": "Computer Science",
-        "year": "III Year / Semester 5",
-        "exam": "Semester Examination - Dec 2026",
-        "hall": "Block A - Room 204",
-        "seat": "A-37",
-    }
+    if session.get("role") != "student":
+        return redirect("/student-login")
+    uid = session["user_id"]
     conn = exam_db()
+    student = get_exam_student_context(conn, uid)
     rows = conn.execute("SELECT * FROM exams ORDER BY exam_date").fetchall()
     req = conn.execute(
-        "SELECT * FROM hall_requests WHERE reg_no=? ORDER BY id DESC LIMIT 1",
-        (reg_no,)).fetchone()
+        "SELECT * FROM hall_requests WHERE user_id = ? OR reg_no = ? ORDER BY id DESC LIMIT 1",
+        (uid, student["reg_no"]),
+    ).fetchone()
     conn.close()
 
     today = date.today()
@@ -588,60 +564,83 @@ def exam_schedule():
                            upcoming=upcoming, past=past,
                            ht_status=ht_status, ht_reason=ht_reason)
 
+
 @app.route('/hall_ticket/request', methods=['POST'])
 def request_hall_ticket():
-    reg_no = current_reg_no()
+    if session.get("role") != "student":
+        return redirect("/student-login")
+    uid = session["user_id"]
     conn = exam_db()
+    student = get_exam_student_context(conn, uid)
     last = conn.execute(
-        "SELECT * FROM hall_requests WHERE reg_no=? ORDER BY id DESC LIMIT 1",
-        (reg_no,)).fetchone()
+        "SELECT * FROM hall_requests WHERE user_id = ? OR reg_no = ? ORDER BY id DESC LIMIT 1",
+        (uid, student["reg_no"]),
+    ).fetchone()
     if not last or last["status"] == "Rejected":
         conn.execute(
-            "INSERT INTO hall_requests (reg_no, student_name, status, reason, requested_at) VALUES (?,?,?,?,?)",
-            (reg_no, current_student_name(), "Pending", "",
-             datetime.now().strftime("%d-%m-%Y %H:%M")))
+            "INSERT INTO hall_requests (user_id, reg_no, student_name, status, reason, requested_at) "
+            "VALUES (?,?,?,?,?,?)",
+            (uid, student["reg_no"], student["name"], "Pending", "",
+             datetime.now().strftime("%d-%m-%Y %H:%M")),
+        )
         conn.commit()
-    conn.close()
-    return redirect('/exam_schedule')
+        conn.close()
+        app_db.publish_realtime(
+            "staff",
+            "hall_ticket_requested",
+            f"Hall ticket requested by {student['name']}",
+            student_id=uid,
+        )
+    else:
+        conn.close()
+    return redirect('/exam_schedule#hall')
+
 
 @app.route('/staff_exams')
 def staff_exams():
-    if not is_staff():
-        return redirect('/')
+    if not staff_required():
+        return redirect('/staff-login')
     conn = exam_db()
     exams = conn.execute("SELECT * FROM exams ORDER BY exam_date").fetchall()
     hall_reqs = conn.execute("SELECT * FROM hall_requests ORDER BY id DESC").fetchall()
     conn.close()
     return render_template('staff_exams.html', exams=exams, hall_reqs=hall_reqs)
 
+
 @app.route('/staff_exams/add', methods=['POST'])
 def add_exam():
-    if not is_staff():
-        return redirect('/')
+    if not staff_required():
+        return redirect('/staff-login')
     f = request.form
     conn = exam_db()
     conn.execute(
         "INSERT INTO exams (code, subject, exam_date, session, time) VALUES (?,?,?,?,?)",
-        (f['code'].strip(), f['subject'].strip(), f['exam_date'], f['session'], f['time'].strip()))
+        (f['code'].strip(), f['subject'].strip(), f['exam_date'], f['session'], f['time'].strip()),
+    )
     conn.commit()
     conn.close()
+    app_db.publish_realtime("global", "exam_added", f"Exam scheduled: {f['subject'].strip()}")
     return redirect('/staff_exams')
+
 
 @app.route('/staff_exams/delete/<int:exam_id>', methods=['POST'])
 def delete_exam(exam_id):
-    if not is_staff():
-        return redirect('/')
+    if not staff_required():
+        return redirect('/staff-login')
     conn = exam_db()
     conn.execute("DELETE FROM exams WHERE id=?", (exam_id,))
     conn.commit()
     conn.close()
+    app_db.publish_realtime("global", "exam_deleted", "Exam schedule updated")
     return redirect('/staff_exams')
+
 
 @app.route('/staff_exams/hall/<int:req_id>/<action>', methods=['POST'])
 def hall_action(req_id, action):
-    if not is_staff():
-        return redirect('/')
+    if not staff_required():
+        return redirect('/staff-login')
     conn = exam_db()
+    row = conn.execute("SELECT user_id, student_name FROM hall_requests WHERE id=?", (req_id,)).fetchone()
     if action == 'approve':
         conn.execute("UPDATE hall_requests SET status='Approved', reason='' WHERE id=?", (req_id,))
     elif action == 'reject':
@@ -649,6 +648,12 @@ def hall_action(req_id, action):
         conn.execute("UPDATE hall_requests SET status='Rejected', reason=? WHERE id=?", (reason, req_id))
     conn.commit()
     conn.close()
+    app_db.publish_realtime(
+        "staff",
+        "hall_ticket_decided",
+        f"Hall ticket {action}d",
+        student_id=row["user_id"] if row and row["user_id"] else None,
+    )
     return redirect('/staff_exams')
 import re
 
@@ -728,52 +733,104 @@ def add_back_button(response):
 import sidebar_fix
 sidebar_fix.setup(app)
 
-from flask import Flask, render_template, request, redirect, session, abort, flash, url_for
-FEES = [
-    {"id": 1, "name": "Tuition Fee", "total": 60000, "paid": 60000, "due": "10 Aug 2026"},
-    {"id": 2, "name": "Exam Fee",    "total": 3500,  "paid": 0,     "due": "20 Dec 2026"},
-    {"id": 3, "name": "Bus Fee",     "total": 15000, "paid": 7500,  "due": "30 Dec 2026"},
-]
-PAYMENTS = [
-    {"receipt": "RCP1001", "date": "05 Aug 2026", "fee": "Tuition Fee", "amount": 60000, "mode": "Online"},
-    {"receipt": "RCP1043", "date": "01 Oct 2026", "fee": "Bus Fee",     "amount": 7500,  "mode": "UPI"},
-]
-TEACHERS = [
-    {"id": 1, "name": "Dr. Ramesh",  "subject": "Data Structures"},
-    {"id": 2, "name": "Ms. Priya",   "subject": "DBMS"},
-    {"id": 3, "name": "Mr. Kumar",   "subject": "Operating Systems"},
-    {"id": 4, "name": "Dr. Lakshmi", "subject": "Networks"},
-    {"id": 5, "name": "Mr. Arun",    "subject": "Maths"},
-]
-FEEDBACK_DONE = set()
-
-
 @app.route('/fees_feedback', methods=['GET', 'POST'])
 def fees_feedback():
+    if session.get("role") != "student":
+        return redirect("/student-login")
+    uid = session["user_id"]
     tab = request.args.get('tab', 'summary')
+    if tab not in ('summary', 'history', 'feedback'):
+        tab = 'summary'
 
+    conn = get_db()
     if request.method == 'POST':
         action = request.form.get('action')
 
-        if action == 'pay':                      # DEMO payment
-            fee_id = int(request.form['fee_id'])
-            for f in FEES:
-                if f["id"] == fee_id:
-                    f["paid"] = f["total"]
-                    flash(f"{f['name']} payment successful (demo)", "success")
+        if action == 'pay':
+            fee_id = to_number(request.form.get('fee_id'), int)
+            fee_row = conn.execute(
+                "SELECT id, name, total, paid FROM student_fees WHERE id = ? AND student_id = ?",
+                (fee_id, uid),
+            ).fetchone() if fee_id is not None else None
+            if fee_row and fee_row["paid"] < fee_row["total"]:
+                paid_amount = fee_row["total"] - fee_row["paid"]
+                receipt = "RCP" + datetime.now().strftime("%y%m%d%H%M%S")
+                paid_date = datetime.now().strftime("%d %b %Y")
+                with conn:
+                    conn.execute(
+                        "UPDATE student_fees SET paid = total WHERE id = ? AND student_id = ?",
+                        (fee_id, uid),
+                    )
+                    conn.execute(
+                        "INSERT INTO fee_payments (student_id, fee_id, receipt, paid_date, fee_name, amount, mode) "
+                        "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                        (uid, fee_id, receipt, paid_date, fee_row["name"], paid_amount, "Online"),
+                    )
+                conn.close()
+                app_db.publish_realtime(
+                    "staff",
+                    "fee_paid",
+                    f"{fee_row['name']} paid (Receipt {receipt})",
+                    student_id=uid,
+                )
+                flash(f"{fee_row['name']} payment successful (Receipt {receipt})", "success")
+                return redirect(url_for('fees_feedback', tab='summary'))
+            conn.close()
+            flash("Fee item is already paid or not found", "error")
             return redirect(url_for('fees_feedback', tab='summary'))
 
         if action == 'feedback':
-            FEEDBACK_DONE.add(int(request.form['teacher_id']))
-            # TODO: rating = request.form['rating'], comment = request.form['comment'] -> DB
-            flash("Feedback submitted. Thank you!", "success")
+            teacher_id = to_number(request.form.get('teacher_id'), int)
+            rating = to_number(request.form.get('rating'), int)
+            comment = (request.form.get('comment') or '').strip()[:300]
+            if teacher_id is not None and rating is not None and 1 <= rating <= 5:
+                now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+                with conn:
+                    conn.execute(
+                        "INSERT INTO teacher_feedback (student_id, teacher_id, rating, comment, submitted_at) "
+                        "VALUES (?, ?, ?, ?, ?) "
+                        "ON CONFLICT (student_id, teacher_id) DO UPDATE SET "
+                        "rating = EXCLUDED.rating, comment = EXCLUDED.comment, submitted_at = EXCLUDED.submitted_at",
+                        (uid, teacher_id, rating, comment, now_str),
+                    )
+                conn.close()
+                app_db.publish_realtime("staff", "feedback_submitted", "Teacher feedback submitted", student_id=uid)
+                flash("Feedback submitted. Thank you!", "success")
+            else:
+                conn.close()
+                flash("Please choose a valid rating (1-5)", "error")
             return redirect(url_for('fees_feedback', tab='feedback'))
 
-    total = sum(f["total"] for f in FEES)
-    paid = sum(f["paid"] for f in FEES)
-    return render_template('fees_feedback.html', fees=FEES, payments=PAYMENTS,
-                           teachers=TEACHERS, done=FEEDBACK_DONE,
+    fees_rows = conn.execute(
+        "SELECT id, name, total, paid, due_date FROM student_fees WHERE student_id = ? ORDER BY id",
+        (uid,),
+    ).fetchall()
+    fees = [
+        {"id": r["id"], "name": r["name"], "total": int(r["total"]), "paid": int(r["paid"]), "due": r["due_date"] or "-"}
+        for r in fees_rows
+    ]
+    pay_rows = conn.execute(
+        "SELECT receipt, paid_date, fee_name, amount, mode FROM fee_payments WHERE student_id = ? ORDER BY id DESC",
+        (uid,),
+    ).fetchall()
+    payments = [
+        {"receipt": r["receipt"], "date": r["paid_date"], "fee": r["fee_name"], "amount": int(r["amount"]), "mode": r["mode"]}
+        for r in pay_rows
+    ]
+    teachers = [dict(r) for r in conn.execute("SELECT id, name, subject FROM teachers ORDER BY id").fetchall()]
+    done = {
+        int(r["teacher_id"])
+        for r in conn.execute("SELECT teacher_id FROM teacher_feedback WHERE student_id = ?", (uid,)).fetchall()
+    }
+    conn.close()
+
+    total = sum(f["total"] for f in fees)
+    paid = sum(f["paid"] for f in fees)
+    return render_template('fees_feedback.html', fees=fees, payments=payments,
+                           teachers=teachers, done=done,
                            total=total, paid=paid, balance=total - paid, tab=tab)
+
+
 @app.after_request
 def add_fees_link(resp):
     if resp.mimetype != 'text/html' or resp.direct_passthrough:
@@ -787,44 +844,146 @@ def add_fees_link(resp):
     return resp
 
 
+@app.route('/staff-fees')
+def staff_fees_overview():
+    if not staff_required():
+        return redirect('/staff-login')
+    conn = get_db()
+    rows = conn.execute(
+        """SELECT u.id, u.name, u.email, s.department,
+                  COALESCE(SUM(sf.total), 0) AS total_fee,
+                  COALESCE(SUM(sf.paid), 0) AS paid_fee
+           FROM users u
+           LEFT JOIN students s ON s.user_id = u.id
+           LEFT JOIN student_fees sf ON sf.student_id = u.id
+           WHERE u.role = 'student' AND u.mentor_id = ?
+           GROUP BY u.id, u.name, u.email, s.department
+           ORDER BY u.name""",
+        (session["user_id"],),
+    ).fetchall()
+    conn.close()
+
+    tr = ""
+    for r in rows:
+        tot, paid = int(r["total_fee"] or 0), int(r["paid_fee"] or 0)
+        bal = tot - paid
+        tr += (
+            f"<tr><td>{_html.escape(r['name'])}</td><td>{_html.escape(r['email'])}</td>"
+            f"<td>{_html.escape(r['department'] or '-')}</td>"
+            f"<td>₹{tot}</td><td>₹{paid}</td><td>₹{bal}</td>"
+            f"<td><a href='/staff-fees/{r['id']}' style='background:#1d5fd6;color:#fff;padding:6px 14px;border-radius:8px;text-decoration:none'>Manage</a></td></tr>"
+        )
+    if not tr:
+        tr = "<tr><td colspan='7'>No students assigned yet.</td></tr>"
+    return f"""<!DOCTYPE html>
+<html><head><meta charset="UTF-8"><title>Student Fees - EduTrack</title>
+<style>
+ body{{margin:0;font-family:"Segoe UI",sans-serif;background:#eef1f8}}
+ header{{background:#14245c;color:#fff;padding:16px 32px;display:flex;justify-content:space-between;align-items:center}}
+ header a{{background:#fff;color:#14245c;padding:6px 18px;border-radius:8px;text-decoration:none}}
+ .box{{background:#fff;padding:20px;border-radius:14px;margin:24px;overflow-x:auto}}
+ table{{width:100%;border-collapse:collapse;text-align:left}}
+ th,td{{padding:12px;border-bottom:1px solid #dde}}
+</style></head><body>
+<header><b>EduTrack - Student Fees</b><a href="/staff-dashboard">← Back</a></header>
+<div class="box"><table>
+ <tr><th>Student</th><th>Email</th><th>Department</th><th>Total Fees</th><th>Paid</th><th>Balance</th><th>Action</th></tr>
+ {tr}
+</table></div>
+</body></html>"""
+
+
 @app.route('/staff-fees/<int:user_id>', methods=['GET', 'POST'])
 def staff_fees(user_id):
+    if not staff_required():
+        return redirect('/staff-login')
+    conn = get_db()
+    student = get_my_student(conn, user_id)
+    if student is None:
+        conn.close()
+        abort(404)
+
     if request.method == 'POST':
+        action = request.form.get('action', 'update')
+        if action == 'add':
+            name = (request.form.get('name') or '').strip()[:80]
+            total = request.form.get('total', type=int)
+            paid = request.form.get('paid', type=int) or 0
+            due = (request.form.get('due') or '').strip()[:40]
+            if not name or total is None or total < 0 or not 0 <= paid <= total:
+                conn.close()
+                return "Error: invalid fee details", 400
+            with conn:
+                conn.execute(
+                    "INSERT INTO student_fees (student_id, name, total, paid, due_date) VALUES (?, ?, ?, ?, ?)",
+                    (user_id, name, total, paid, due),
+                )
+            conn.close()
+            app_db.publish_realtime("staff", "fee_added", f"New fee added: {name}", student_id=user_id)
+            return redirect(url_for('staff_fees', user_id=user_id))
+
+        if action == 'delete':
+            fee_id = request.form.get('fee_id', type=int)
+            if fee_id is not None:
+                with conn:
+                    conn.execute("DELETE FROM student_fees WHERE id = ? AND student_id = ?", (fee_id, user_id))
+            conn.close()
+            app_db.publish_realtime("staff", "fee_deleted", "Fee item removed", student_id=user_id)
+            return redirect(url_for('staff_fees', user_id=user_id))
+
         total = request.form.get('total', type=int)
         paid = request.form.get('paid', type=int)
-        idx = request.form.get('fee_id', type=int)
+        fee_id = request.form.get('fee_id', type=int)
         if total is None or paid is None or not 0 <= paid <= total:
+            conn.close()
             return f"Error: total={total}, paid={paid}", 400
-        if idx is None or not 0 <= idx < len(FEES):
+        due = (request.form.get('due') or '').strip()[:40]
+        with conn:
+            cur = conn.execute(
+                "UPDATE student_fees SET total = ?, paid = ?, due_date = ? WHERE id = ? AND student_id = ?",
+                (total, paid, due, fee_id, user_id),
+            )
+        if cur.rowcount == 0:
+            conn.close()
             return "Fee not found", 404
-        f = FEES[idx]
-        f["total"], f["paid"] = total, paid
-        key = "due_date" if "due_date" in f else "due"
-        f[key] = request.form.get('due', '')
+        conn.close()
+        app_db.publish_realtime("staff", "fee_updated", "Fee details updated", student_id=user_id)
         return redirect(url_for('staff_fees', user_id=user_id))
 
+    fee_rows = conn.execute(
+        "SELECT id, name, total, paid, due_date FROM student_fees WHERE student_id = ? ORDER BY id",
+        (user_id,),
+    ).fetchall()
+    conn.close()
+
     rows = ""
-    for idx, f in enumerate(FEES):
+    for f in fee_rows:
+        fid = f["id"]
         bal = f["total"] - f["paid"]
         status = "Paid" if bal == 0 else ("Pending" if f["paid"] == 0 else "Partial")
-        due = f.get("due_date") or f.get("due") or ""
+        due = f["due_date"] or ""
         rows += f"""<tr>
-          <td>{f.get('name') or f.get('type') or 'Fee'}</td>
-          <td><input form="f{idx}" type="number" name="total" value="{f['total']}" min="0"></td>
-          <td><input form="f{idx}" type="number" name="paid" value="{f['paid']}" min="0"></td>
+          <td>{_html.escape(f['name'])}</td>
+          <td><input form="f{fid}" type="number" name="total" value="{f['total']}" min="0"></td>
+          <td><input form="f{fid}" type="number" name="paid" value="{f['paid']}" min="0"></td>
           <td>₹{bal}</td>
-          <td><input form="f{idx}" name="due" value="{due}"></td>
+          <td><input form="f{fid}" name="due" value="{_html.escape(due)}"></td>
           <td>{status}</td>
-          <td><form id="f{idx}" method="POST"><input type="hidden" name="fee_id" value="{idx}"><button>Save</button></form></td>
+          <td style="display:flex;gap:8px">
+            <form id="f{fid}" method="POST"><input type="hidden" name="action" value="update"><input type="hidden" name="fee_id" value="{fid}"><button>Save</button></form>
+            <form method="POST" onsubmit="return confirm('Delete this fee item?')"><input type="hidden" name="action" value="delete"><input type="hidden" name="fee_id" value="{fid}"><button style="background:#c62828">Delete</button></form>
+          </td>
         </tr>"""
+    if not rows:
+        rows = "<tr><td colspan='7'>No fees assigned to this student yet. Add one below.</td></tr>"
 
-    grand_total = sum(f["total"] for f in FEES)
-    grand_paid = sum(f["paid"] for f in FEES)
+    grand_total = sum(f["total"] for f in fee_rows)
+    grand_paid = sum(f["paid"] for f in fee_rows)
     return f"""<!DOCTYPE html>
 <html><head><meta charset="UTF-8"><title>Fees - EduTrack</title>
 <style>
  body{{margin:0;font-family:"Segoe UI",sans-serif;background:#eef1f8}}
- header{{background:#14245c;color:#fff;padding:16px 32px;display:flex;justify-content:space-between}}
+ header{{background:#14245c;color:#fff;padding:16px 32px;display:flex;justify-content:space-between;align-items:center}}
  header a{{background:#fff;color:#14245c;padding:6px 18px;border-radius:8px;text-decoration:none}}
  .cards{{display:grid;grid-template-columns:repeat(3,1fr);gap:20px;margin:24px}}
  .cards div,.box{{background:#fff;padding:20px;border-radius:14px}}
@@ -832,32 +991,47 @@ def staff_fees(user_id):
  .box{{margin:24px;overflow-x:auto}}
  table{{width:100%;border-collapse:collapse;text-align:left}}
  th,td{{padding:12px;border-bottom:1px solid #dde}}
- input{{width:120px;padding:8px}}
- button{{background:#1d5fd6;color:#fff;border:0;padding:9px 20px;border-radius:8px}}
+ input{{width:130px;padding:8px}}
+ button{{background:#1d5fd6;color:#fff;border:0;padding:9px 18px;border-radius:8px;cursor:pointer}}
 </style></head><body>
-<header><b>EduTrack - Fees</b><a href="javascript:history.back()">← Back</a></header><div class="cards">
+<header><b>EduTrack - Fees ({_html.escape(student['name'])})</b><a href="/edit-student/{user_id}">← Back</a></header><div class="cards">
  <div>Total Fees<b>₹{grand_total}</b></div>
  <div>Paid<b>₹{grand_paid}</b></div>
  <div>Balance<b>₹{grand_total - grand_paid}</b></div>
+</div>
+<div class="box">
+  <h3 style="margin-top:0">Add Fee Item</h3>
+  <form method="POST" style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">
+    <input type="hidden" name="action" value="add">
+    <input name="name" placeholder="Fee Type (e.g. Tuition Fee)" required style="width:200px">
+    <input type="number" name="total" placeholder="Total ₹" min="0" required>
+    <input type="number" name="paid" placeholder="Paid ₹" min="0" value="0">
+    <input name="due" placeholder="Due Date (e.g. 30 Dec 2026)" style="width:180px">
+    <button>Add Fee</button>
+  </form>
 </div>
 <div class="box"><table>
  <tr><th>Fee Type</th><th>Total</th><th>Paid</th><th>Balance</th><th>Due Date</th><th>Status</th><th>Action</th></tr>
  {rows}
 </table></div>
 </body></html>"""
+
+
 @app.route('/staff/student/<int:user_id>')
 def staff_view_student(user_id):
-    if session.get('role') != 'staff':   # match your login
+    if not staff_required():
         return "Staff only", 403
-    s = next((u for u in USERS if u["id"] == user_id), None)
+    conn = get_db()
+    s = get_my_student(conn, user_id)
+    conn.close()
     if not s:
         return "Student not found", 404
     return f"""
     <a href="/staff-dashboard">← Back</a>
-    <h2>{s['name']}</h2>
-    <p>Email: {s['email']}</p>
-    <p>Department: {s.get('department', '-')}</p>
-    <p>Year: {s.get('year', '-')}</p>
+    <h2>{_html.escape(s['name'])}</h2>
+    <p>Email: {_html.escape(s['email'])}</p>
+    <p>Department: {_html.escape(s['department'] or '-')}</p>
+    <p>Year: {_html.escape(s['year'] or '-')}</p>
     """    
 @app.after_request
 def full_width_pages(response):
@@ -883,6 +1057,25 @@ def full_width_pages(response):
         response.set_data(response.get_data(as_text=True) + extra)
     return response
 
+import realtime
+realtime.setup(app)
+
+
+@app.route('/health')
+def health():
+    conn = get_db()
+    try:
+        conn.execute("SELECT 1").fetchone()
+        return jsonify({
+            "status": "ok",
+            "database": "postgres" if app_db.USE_POSTGRES else "sqlite",
+        })
+    finally:
+        conn.close()
+
+
 if __name__ == "__main__":
     init_db()
-    app.run(debug=True)
+    port = int(os.environ.get("PORT", 5000))
+    debug = os.environ.get("FLASK_DEBUG", "false").lower() == "true"
+    app.run(host="0.0.0.0", port=port, debug=debug)

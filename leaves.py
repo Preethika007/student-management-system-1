@@ -6,10 +6,11 @@ Connect it   : import leaves  +  leaves.setup(app)
 """
 import os
 import uuid
-import sqlite3
 import html as _html
 from datetime import date, timedelta
-from flask import request, session, redirect, send_from_directory, abort
+from flask import request, session, redirect, abort
+
+import db as app_db
 
 DB = os.path.join(os.path.dirname(os.path.abspath(__file__)), "attendance.db")
 UP = os.path.join(os.path.dirname(os.path.abspath(__file__)), "uploads_leaves")
@@ -29,16 +30,11 @@ def student():
 
 
 def is_staff():
-    # guesses staff login from the session (any key or value that has the word "staff")
-    return any("staff" in (str(k) + str(v)).lower() for k, v in session.items())
+    return session.get("role") == "staff"
 
 
 def db():
-    con = sqlite3.connect(DB)
-    con.execute("CREATE TABLE IF NOT EXISTS leaves(id INTEGER PRIMARY KEY AUTOINCREMENT, student TEXT, kind TEXT, "
-                "from_day TEXT, to_day TEXT, days INTEGER, reason TEXT, place TEXT, status TEXT, remark TEXT, "
-                "fname TEXT, orig TEXT, created TEXT)")
-    return con
+    return app_db.get_conn()
 
 
 def esc(x):
@@ -241,10 +237,8 @@ def leave_apply():
         data = f.read(MAX_MB * 1024 * 1024 + 1)
         if len(data) > MAX_MB * 1024 * 1024:
             return redirect(back + "File is too big (max 5 MB)")
-        os.makedirs(UP, exist_ok=True)
         fname = uuid.uuid4().hex + "." + ext
-        with open(os.path.join(UP, fname), "wb") as out:
-            out.write(data)
+        app_db.save_stored_file("leaves", fname, data, f.mimetype)
         orig = os.path.basename(f.filename)[:120]
     elif needs_file:
         return redirect(back + "Please upload the letter / proof for this type")
@@ -256,19 +250,28 @@ def leave_apply():
                     (who, kind, a.isoformat(), b.isoformat(), days, reason, place, "Pending", "", fname, orig,
                      date.today().isoformat()))
     con.close()
+    app_db.publish_realtime(
+        "staff",
+        "leave_requested",
+        f"New {KINDS.get(kind, kind)} request submitted",
+        student_id=int(who) if who.isdigit() else None,
+    )
     return redirect(back + "Request submitted. Waiting for mentor approval")
 
 
 def leave_file(lid):
     who = student()
-    if not who:
+    if not who and not is_staff():
         abort(404)
     con = db()
     row = con.execute("SELECT student,fname FROM leaves WHERE id=?", (lid,)).fetchone()
     con.close()
     if not row or not row[1] or not (row[0] == who or is_staff()):
         abort(404)
-    return send_from_directory(UP, row[1])
+    resp = app_db.send_stored_file("leaves", row[1], legacy_dirs=(UP,))
+    if resp is None:
+        abort(404)
+    return resp
 
 
 def leave_cancel(lid):
@@ -281,11 +284,15 @@ def leave_cancel(lid):
         with con:
             con.execute("DELETE FROM leaves WHERE id=?", (lid,))
         if row[0]:
-            try:
-                os.remove(os.path.join(UP, row[0]))
-            except OSError:
-                pass
+            app_db.delete_stored_file("leaves", row[0], legacy_dirs=(UP,))
     con.close()
+    if row:
+        app_db.publish_realtime(
+            "staff",
+            "leave_cancelled",
+            "Leave request cancelled",
+            student_id=int(who) if who.isdigit() else None,
+        )
     return redirect("/leave?msg=" + ("Request cancelled" if row else "Only pending requests can be cancelled"))
 
 
@@ -304,10 +311,15 @@ def staff_leaves():
     else:
         rows = con.execute("SELECT id,student,kind,from_day,to_day,days,reason,place,status,remark,fname "
                            "FROM leaves WHERE status=? ORDER BY id DESC", (status,)).fetchall()
+    student_names = {
+        str(r["id"]): r["name"]
+        for r in con.execute("SELECT id, name FROM users WHERE role='student'").fetchall()
+    }
     con.close()
     tabs = "".join(pill(f"/staff-leaves?status={s}", s, s == status) for s in ("Pending", "Approved", "Rejected", "All"))
     tr = ""
     for lid, who, kind, fd, td, days, reason, place, st, remark, fname in rows:
+        who_label = student_names.get(str(who), who)
         extra = f'<small class="note">{esc(place)}</small>' if place else ""
         view = f'<a href="/leave/file/{lid}" target="_blank">View</a>' if fname else "-"
         if st == "Pending":
@@ -317,7 +329,7 @@ def staff_leaves():
                    f'<button class="btn red" name="action" value="Rejected">Reject</button></form>')
         else:
             act = f'<small class="note">{esc(remark)}</small>' if remark else ""
-        tr += (f'<tr><td>{esc(who)}</td><td>{esc(KINDS.get(kind, kind))}{extra}</td>'
+        tr += (f'<tr><td>{esc(who_label)}</td><td>{esc(KINDS.get(kind, kind))}{extra}</td>'
                f'<td>{nice(fd)} to {nice(td)}</td><td>{days}</td><td>{esc(reason)}</td><td>{view}</td>'
                f'<td>{badge(st)}</td><td>{act}</td></tr>')
     table = (f'<table><tr><th>Student</th><th>Type</th><th>Dates</th><th>Days</th><th>Reason</th>'
@@ -335,10 +347,18 @@ def staff_decide(lid):
     if action not in ("Approved", "Rejected"):
         abort(400)
     con = db()
+    row = con.execute("SELECT student FROM leaves WHERE id=?", (lid,)).fetchone()
     with con:
         con.execute("UPDATE leaves SET status=?, remark=? WHERE id=? AND status='Pending'",
                     (action, request.form.get("remark", "").strip()[:150], lid))
     con.close()
+    sid = row["student"] if row else None
+    app_db.publish_realtime(
+        "staff",
+        "leave_decided",
+        f"Leave request {action.lower()}",
+        student_id=int(sid) if sid and str(sid).isdigit() else None,
+    )
     return redirect(f"/staff-leaves?status=Pending&msg=Request {action.lower()}")
 
 

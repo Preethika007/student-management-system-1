@@ -1,13 +1,11 @@
 import calendar
 import html
 import os
-import sqlite3
 from datetime import date, timedelta
 from flask import request, session, redirect, abort
 
+import db as app_db
 import attendance as att   # your attendance.py (same folder)
-
-MAIN_DB = os.path.join(os.path.dirname(os.path.abspath(__file__)), "database.db")
 
 STYLE = """*{box-sizing:border-box}
 body{margin:0;font-family:Segoe UI,Arial,sans-serif;background:#eef2f7;color:#1f2937}
@@ -41,7 +39,7 @@ def page(title, body, back=None):
 
 def my_student(user_id):
     """Name of the student if he/she belongs to the logged-in staff, else None."""
-    con = sqlite3.connect(MAIN_DB)
+    con = app_db.get_conn()
     row = con.execute(
         "SELECT name FROM users WHERE id=? AND role='student' AND mentor_id=?",
         (user_id, session["user_id"])).fetchone()
@@ -83,7 +81,7 @@ def sync_percent(user_id):
     if not days:
         return
     pct = round(sum(d.isoformat() in marked for d in days) * 100 / len(days), 1)
-    con = sqlite3.connect(MAIN_DB)
+    con = app_db.get_conn()
     with con:
         con.execute("UPDATE students SET attendance=? WHERE user_id=?", (pct, user_id))
     con.close()
@@ -106,11 +104,20 @@ def staff_attendance(user_id):
             for d in days:
                 iso = d.isoformat()
                 if iso in chosen:
-                    con.execute("INSERT OR IGNORE INTO checkin VALUES(?,?)", (who, iso))
+                    con.execute(
+                        "INSERT INTO checkin(student, day) VALUES(?,?) ON CONFLICT (student, day) DO NOTHING",
+                        (who, iso),
+                    )
                 else:
                     con.execute("DELETE FROM checkin WHERE student=? AND day=?", (who, iso))
         con.close()
         sync_percent(user_id)
+        app_db.publish_realtime(
+            "staff",
+            "attendance_updated",
+            f"Attendance updated for {name}",
+            student_id=user_id,
+        )
         return redirect("/staff-attendance/%d?month=%s&saved=1" % (user_id, first.strftime("%Y-%m")))
 
     marked = att.present_days(who)
@@ -173,6 +180,12 @@ def staff_marks(user_id):
                         con.execute("INSERT INTO marks VALUES(?,?,?,?,?)",
                                     (who, exam, sub, min(max(m, 0), x), x))
         con.close()
+        app_db.publish_realtime(
+            "staff",
+            "marks_updated",
+            f"Marks updated for {name}",
+            student_id=user_id,
+        )
         return redirect("/staff-marks/%d?view=%s&sem=%d&saved=1" % (user_id, view, sem))
 
     if view == "result":

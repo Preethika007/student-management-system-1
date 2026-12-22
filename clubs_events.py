@@ -7,15 +7,15 @@ Needs        : leaves.py, certificates.py and clubs_staff.py in the same folder
 """
 import os
 import uuid
-import sqlite3
 from datetime import date, timedelta
 from flask import request, redirect
 
+import db as app_db
 import certificates
 import leaves
 from leaves import student, is_staff, esc, nice, pill
 
-DEMO = True        # True = adds 4 sample clubs and 4 sample events once. Change to False later.
+DEMO = os.environ.get("ENABLE_DEMO_DATA", "false").lower() == "true"
 ALLOWED = {"pdf", "jpg", "jpeg", "png"}
 MAX_MB = 5
 
@@ -33,17 +33,7 @@ details div{font-size:13px;color:#454b63;padding:4px 0}"""
 
 
 def db():
-    con = sqlite3.connect(leaves.DB)
-    con.execute("CREATE TABLE IF NOT EXISTS clubs(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT, descr TEXT, coordinator TEXT)")
-    con.execute("CREATE TABLE IF NOT EXISTS events(id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT, club_id INTEGER, "
-                "day TEXT, time TEXT, venue TEXT, descr TEXT, deadline TEXT)")
-    con.execute("CREATE TABLE IF NOT EXISTS event_reg(event_id INTEGER, student TEXT, created TEXT, PRIMARY KEY(event_id, student))")
-    cols = {r[1] for r in con.execute("PRAGMA table_info(event_reg)")}
-    for c in ("name", "regno", "dept", "year", "phone", "email", "extra"):
-        if c not in cols:
-            con.execute(f"ALTER TABLE event_reg ADD COLUMN {c} TEXT")
-    con.execute("CREATE TABLE IF NOT EXISTS club_members(club_id INTEGER, student TEXT, created TEXT, PRIMARY KEY(club_id, student))")
-    con.execute("CREATE TABLE IF NOT EXISTS ev_meta(k TEXT PRIMARY KEY)")
+    con = app_db.get_conn()
     if DEMO and not con.execute("SELECT 1 FROM ev_meta WHERE k='seeded'").fetchone():
         for name, descr in (("Coding Club", "Weekly coding practice, hackathons and project building."),
                             ("Robotics Club", "Build robots, drones and IoT projects together."),
@@ -59,7 +49,7 @@ def db():
         for title, cid, day, tm, venue, descr, dl in sample:
             con.execute("INSERT INTO events(title,club_id,day,time,venue,descr,deadline) VALUES(?,?,?,?,?,?,?)",
                         (title, cid, day.isoformat(), tm, venue, descr, dl.isoformat()))
-        con.execute("INSERT INTO ev_meta VALUES('seeded')")
+        con.execute("INSERT INTO ev_meta(k) VALUES('seeded') ON CONFLICT (k) DO NOTHING")
         con.commit()
     return con
 
@@ -173,8 +163,14 @@ def events_page():
 
 
 YEARS = ["1st year", "2nd year", "3rd year", "4th year"]
-SQL_REG = "INSERT OR REPLACE INTO event_reg(event_id,student,created,name,regno,dept,year,phone,email,extra) VALUES(?,?,?,?,?,?,?,?,?,?)"
-SQL_LAST = "SELECT name,regno,dept,year,phone,email FROM event_reg WHERE student=? AND name IS NOT NULL AND name!='' ORDER BY rowid DESC LIMIT 1"
+SQL_REG = (
+    "INSERT INTO event_reg(event_id,student,created,name,regno,dept,year,phone,email,extra) "
+    "VALUES(?,?,?,?,?,?,?,?,?,?) "
+    "ON CONFLICT (event_id, student) DO UPDATE SET "
+    "created=EXCLUDED.created, name=EXCLUDED.name, regno=EXCLUDED.regno, dept=EXCLUDED.dept, "
+    "year=EXCLUDED.year, phone=EXCLUDED.phone, email=EXCLUDED.email, extra=EXCLUDED.extra"
+)
+SQL_LAST = "SELECT name,regno,dept,year,phone,email FROM event_reg WHERE student=? AND name IS NOT NULL AND name!='' ORDER BY created DESC LIMIT 1"
 
 
 def event_register(eid):
@@ -213,6 +209,12 @@ def event_register(eid):
             with con:
                 con.execute(SQL_REG, (eid, who, today, name, regno, dept, year, phone, email, extra))
             con.close()
+            app_db.publish_realtime(
+                "global",
+                "event_registered",
+                f"Registered for {ev[0]}",
+                student_id=int(who) if who.isdigit() else None,
+            )
             return redirect("/events?tab=events&msg=Registered successfully for " + ev[0])
         vals = (name, regno, dept, year, phone, email)
     else:
@@ -245,6 +247,12 @@ def event_unregister(eid):
     with con:
         con.execute("DELETE FROM event_reg WHERE event_id=? AND student=?", (eid, who))
     con.close()
+    app_db.publish_realtime(
+        "global",
+        "event_unregistered",
+        "Event registration cancelled",
+        student_id=int(who) if who.isdigit() else None,
+    )
     return redirect("/events?tab=mine&msg=Registration cancelled")
 
 
@@ -255,11 +263,21 @@ def club_join(cid):
     con = db()
     if con.execute("SELECT 1 FROM clubs WHERE id=?", (cid,)).fetchone():
         with con:
-            con.execute("INSERT OR IGNORE INTO club_members VALUES(?,?,?)", (cid, who, date.today().isoformat()))
+            con.execute(
+                "INSERT INTO club_members(club_id, student, created) VALUES(?,?,?) "
+                "ON CONFLICT (club_id, student) DO NOTHING",
+                (cid, who, date.today().isoformat()),
+            )
         m = "You joined the club"
     else:
         m = "Club not found"
     con.close()
+    app_db.publish_realtime(
+        "global",
+        "club_joined",
+        "Club membership updated",
+        student_id=int(who) if who.isdigit() else None,
+    )
     return redirect("/events?tab=clubs&msg=" + m)
 
 
@@ -271,6 +289,12 @@ def club_leave(cid):
     with con:
         con.execute("DELETE FROM club_members WHERE club_id=? AND student=?", (cid, who))
     con.close()
+    app_db.publish_realtime(
+        "global",
+        "club_left",
+        "Club membership updated",
+        student_id=int(who) if who.isdigit() else None,
+    )
     return redirect("/events?tab=clubs&msg=You left the club")
 
 
@@ -297,15 +321,19 @@ def event_cert(eid):
     data = f.read(MAX_MB * 1024 * 1024 + 1)
     if len(data) > MAX_MB * 1024 * 1024:
         return redirect(back + "File is too big (max 5 MB)")
-    os.makedirs(certificates.UP, exist_ok=True)
     fname = uuid.uuid4().hex + "." + ext
-    with open(os.path.join(certificates.UP, fname), "wb") as out:
-        out.write(data)
+    app_db.save_stored_file("certs", fname, data, f.mimetype)
     cc = certificates.ddb()
     with cc:
         cc.execute("INSERT INTO docs(student,kind,title,category,day,note,fname,orig) VALUES(?,?,?,?,?,?,?,?)",
                    (who, "cert", f"{row[0]} - Participation", "Other", row[1], "", fname, os.path.basename(f.filename)[:120]))
     cc.close()
+    app_db.publish_realtime(
+        "staff",
+        "certificate_added",
+        f"Event certificate uploaded for {row[0]}",
+        student_id=int(who) if who.isdigit() else None,
+    )
     return redirect(back + "Certificate added to your Certificates page")
 
 

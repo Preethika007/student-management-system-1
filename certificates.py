@@ -2,9 +2,10 @@
 import os
 import re
 import uuid
-import sqlite3
 import html as _html
-from flask import request, session, redirect, send_from_directory, abort
+from flask import request, session, redirect, abort
+
+import db as app_db
 
 DB = os.path.join(os.path.dirname(os.path.abspath(__file__)), "attendance.db")
 
@@ -17,9 +18,7 @@ def student():
     return str(sorted(other.items())) if other else None
 
 def db():
-    con = sqlite3.connect(DB)
-    con.execute("CREATE TABLE IF NOT EXISTS checkin(student TEXT, day TEXT, PRIMARY KEY(student, day))")
-    return con
+    return app_db.get_conn()
 
 def esc(x):
     return _html.escape(str(x))
@@ -82,9 +81,7 @@ CERT_CATS = ["Course", "Internship", "Workshop", "Academic", "Other"]
 ACH_CATS = ["Technical", "Sports", "Cultural", "Academic", "Other"]
 
 def ddb():
-    con = db()
-    con.execute("CREATE TABLE IF NOT EXISTS docs(id INTEGER PRIMARY KEY AUTOINCREMENT, student TEXT, kind TEXT, title TEXT, category TEXT, day TEXT, note TEXT, fname TEXT, orig TEXT)")
-    return con
+    return db()
 
 def certificates_page():
     who = student()
@@ -146,10 +143,8 @@ def certificates_upload():
         data = f.read(MAX_MB * 1024 * 1024 + 1)
         if len(data) > MAX_MB * 1024 * 1024:
             return redirect(back + "&msg=File is too big (max 5 MB)")
-        os.makedirs(UP, exist_ok=True)
         fname = uuid.uuid4().hex + "." + ext
-        with open(os.path.join(UP, fname), "wb") as out:
-            out.write(data)
+        app_db.save_stored_file("certs", fname, data, f.mimetype)
         orig = os.path.basename(f.filename)[:120]
     elif kind == "cert":
         return redirect(back + "&msg=Please choose a certificate file")
@@ -161,6 +156,12 @@ def certificates_upload():
         con.execute("INSERT INTO docs(student,kind,title,category,day,note,fname,orig) VALUES(?,?,?,?,?,?,?,?)",
                     (who, kind, title, cat, request.form.get("day", "")[:10], request.form.get("note", "")[:200], fname, orig))
     con.close()
+    app_db.publish_realtime(
+        "staff",
+        "certificate_added",
+        f"New {kind} added: {title}",
+        student_id=int(who) if who.isdigit() else None,
+    )
     return redirect(back + "&msg=Saved")
 
 def certificates_file(doc_id):
@@ -170,7 +171,10 @@ def certificates_file(doc_id):
     con.close()
     if not who or not row or not row[0]:
         abort(404)
-    return send_from_directory(UP, row[0])
+    resp = app_db.send_stored_file("certs", row[0], legacy_dirs=(UP,))
+    if resp is None:
+        abort(404)
+    return resp
 
 def certificates_delete(doc_id):
     who = student()
@@ -182,11 +186,14 @@ def certificates_delete(doc_id):
         with con:
             con.execute("DELETE FROM docs WHERE id=?", (doc_id,))
         if row[1]:
-            try:
-                os.remove(os.path.join(UP, row[1]))
-            except OSError:
-                pass
+            app_db.delete_stored_file("certs", row[1], legacy_dirs=(UP,))
     con.close()
+    app_db.publish_realtime(
+        "staff",
+        "certificate_deleted",
+        "Certificate removed",
+        student_id=int(who) if who.isdigit() else None,
+    )
     kind = row[0] if row else "cert"
     return redirect(f"/certificates?view={kind}&msg=Deleted")
 
@@ -241,9 +248,7 @@ DOCS = [
 DOC_MAP = {d["key"]: d for d in DOCS}
 
 def idb():
-    con = db()
-    con.execute("CREATE TABLE IF NOT EXISTS idocs(student TEXT, dtype TEXT, number TEXT, expiry TEXT, fname TEXT, PRIMARY KEY(student, dtype))")
-    return con
+    return db()
 
 def mask(n):
     return "\u2022" * (len(n) - 4) + n[-4:] if len(n) > 4 else n
@@ -332,21 +337,26 @@ def documents_save(dtype):
         if len(data) > MAX_MB * 1024 * 1024:
             con.close()
             return redirect(back + "File is too big (max 5 MB)")
-        os.makedirs(UPD, exist_ok=True)
         new_file = uuid.uuid4().hex + "." + ext
-        with open(os.path.join(UPD, new_file), "wb") as out:
-            out.write(data)
+        app_db.save_stored_file("docs", new_file, data, f.mimetype)
     if not (number or fname or new_file):
         con.close()
         return redirect(back + "Please enter the details or choose a file")
     with con:
-        con.execute("INSERT OR REPLACE INTO idocs VALUES(?,?,?,?,?)", (who, dtype, number, expiry, new_file or fname))
+        con.execute(
+            "INSERT INTO idocs(student, dtype, number, expiry, fname) VALUES(?,?,?,?,?) "
+            "ON CONFLICT (student, dtype) DO UPDATE SET number=EXCLUDED.number, expiry=EXCLUDED.expiry, fname=EXCLUDED.fname",
+            (who, dtype, number, expiry, new_file or fname),
+        )
     con.close()
     if new_file and fname:
-        try:
-            os.remove(os.path.join(UPD, fname))
-        except OSError:
-            pass
+        app_db.delete_stored_file("docs", fname, legacy_dirs=(UPD,))
+    app_db.publish_realtime(
+        "staff",
+        "document_updated",
+        f"{d['label']} updated",
+        student_id=int(who) if who.isdigit() else None,
+    )
     return redirect(back + f"{d['label']} saved")
 
 def documents_file(dtype):
@@ -356,7 +366,10 @@ def documents_file(dtype):
     con.close()
     if not who or not row or not row[0]:
         abort(404)
-    return send_from_directory(UPD, row[0])
+    resp = app_db.send_stored_file("docs", row[0], legacy_dirs=(UPD,))
+    if resp is None:
+        abort(404)
+    return resp
 
 def documents_remove(dtype):
     who = student()
@@ -368,10 +381,13 @@ def documents_remove(dtype):
         con.execute("DELETE FROM idocs WHERE student=? AND dtype=?", (who, dtype))
     con.close()
     if row and row[0]:
-        try:
-            os.remove(os.path.join(UPD, row[0]))
-        except OSError:
-            pass
+        app_db.delete_stored_file("docs", row[0], legacy_dirs=(UPD,))
+    app_db.publish_realtime(
+        "staff",
+        "document_removed",
+        "Document removed",
+        student_id=int(who) if who.isdigit() else None,
+    )
     return redirect("/certificates?view=docs&msg=Removed")
 
 def documents_redirect():
