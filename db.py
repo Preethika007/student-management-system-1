@@ -484,8 +484,14 @@ def init_all_dbs():
             conn.execute(f"""CREATE TABLE IF NOT EXISTS teachers (
                 id {pk},
                 name TEXT NOT NULL,
-                subject TEXT NOT NULL
+                subject TEXT NOT NULL,
+                staff_user_id INTEGER,
+                mentor_id INTEGER
             )""")
+            add_missing_columns(conn, "teachers", {
+                "staff_user_id": "INTEGER",
+                "mentor_id": "INTEGER",
+            })
             conn.execute(f"""CREATE TABLE IF NOT EXISTS teacher_feedback (
                 id {pk},
                 student_id INTEGER NOT NULL,
@@ -494,9 +500,13 @@ def init_all_dbs():
                 comment TEXT DEFAULT '',
                 submitted_at TEXT NOT NULL,
                 staff_id INTEGER,
+                teacher_label TEXT DEFAULT '',
                 UNIQUE(student_id, teacher_id)
             )""")
-            add_missing_columns(conn, "teacher_feedback", {"staff_id": "INTEGER"})
+            add_missing_columns(conn, "teacher_feedback", {
+                "staff_id": "INTEGER",
+                "teacher_label": "TEXT DEFAULT ''",
+            })
 
             conn.execute(f"""CREATE TABLE IF NOT EXISTS timetable (
                 id {pk},

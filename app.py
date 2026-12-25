@@ -1237,80 +1237,192 @@ def teacher_feedback_page():
             conn.close()
             flash("Read-only preview mode — cannot submit feedback while previewing.", "error")
             return redirect('/teacher-feedback')
-        staff_id = to_number(request.form.get('staff_id'), int)
+        target_kind = (request.form.get('target_kind') or 'staff').strip()
         rating = to_number(request.form.get('rating'), int)
         comment = (request.form.get('comment') or '').strip()[:300]
-        valid_staff = conn.execute(
-            "SELECT id, name FROM users WHERE id = ? AND role = 'staff'", (staff_id,)
-        ).fetchone() if staff_id is not None else None
-        if valid_staff and rating is not None and 1 <= rating <= 5:
-            now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        if rating is None or not (1 <= rating <= 5):
+            conn.close()
+            flash("Please choose a valid rating (1-5).", "error")
+            return redirect('/teacher-feedback')
+
+        now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        if target_kind == 'teacher':
+            tid = to_number(request.form.get('teacher_id'), int)
+            trow = conn.execute(
+                "SELECT id, name, subject, staff_user_id, mentor_id FROM teachers WHERE id = ?",
+                (tid,),
+            ).fetchone() if tid is not None else None
+            if not trow:
+                conn.close()
+                flash("Selected teacher was not found.", "error")
+                return redirect('/teacher-feedback')
+            key_id = -int(trow["id"])  # negative so it never collides with users.id
+            owner_staff_id = trow["staff_user_id"] or trow["mentor_id"] or mentor_id
+            label = f"{trow['name']} ({trow['subject']})"
             with conn:
                 conn.execute(
-                    "INSERT INTO teacher_feedback (student_id, teacher_id, staff_id, rating, comment, submitted_at) "
-                    "VALUES (?, ?, ?, ?, ?, ?) "
+                    "INSERT INTO teacher_feedback (student_id, teacher_id, staff_id, teacher_label, rating, comment, submitted_at) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?) "
                     "ON CONFLICT (student_id, teacher_id) DO UPDATE SET "
-                    "staff_id = EXCLUDED.staff_id, rating = EXCLUDED.rating, "
-                    "comment = EXCLUDED.comment, submitted_at = EXCLUDED.submitted_at",
-                    (uid, staff_id, staff_id, rating, comment, now_str),
+                    "staff_id = EXCLUDED.staff_id, teacher_label = EXCLUDED.teacher_label, "
+                    "rating = EXCLUDED.rating, comment = EXCLUDED.comment, submitted_at = EXCLUDED.submitted_at",
+                    (uid, key_id, owner_staff_id, label, rating, comment, now_str),
                 )
             conn.close()
             app_db.publish_realtime("staff", "feedback_submitted", "New anonymous feedback submitted")
-            flash(f"Feedback submitted privately to {valid_staff['name']}. Thank you!", "success")
-        else:
+            flash(f"Feedback submitted anonymously for {label}. Thank you!", "success")
+            return redirect('/teacher-feedback')
+
+        staff_id = to_number(request.form.get('staff_id'), int)
+        valid_staff = conn.execute(
+            "SELECT id, name FROM users WHERE id = ? AND role = 'staff'", (staff_id,)
+        ).fetchone() if staff_id is not None else None
+        if not valid_staff:
             conn.close()
-            flash("Please choose a valid staff member and rating (1-5).", "error")
+            flash("Please choose a valid staff member.", "error")
+            return redirect('/teacher-feedback')
+        with conn:
+            conn.execute(
+                "INSERT INTO teacher_feedback (student_id, teacher_id, staff_id, teacher_label, rating, comment, submitted_at) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?) "
+                "ON CONFLICT (student_id, teacher_id) DO UPDATE SET "
+                "staff_id = EXCLUDED.staff_id, teacher_label = EXCLUDED.teacher_label, "
+                "rating = EXCLUDED.rating, comment = EXCLUDED.comment, submitted_at = EXCLUDED.submitted_at",
+                (uid, staff_id, staff_id, "", rating, comment, now_str),
+            )
+        conn.close()
+        app_db.publish_realtime("staff", "feedback_submitted", "New anonymous feedback submitted")
+        flash(f"Feedback submitted privately to {valid_staff['name']}. Thank you!", "success")
         return redirect('/teacher-feedback')
 
     raw_staff = conn.execute(
         "SELECT id, name, email FROM users WHERE role = 'staff' ORDER BY name"
     ).fetchall()
-    # Put student's own mentor at the top
     staff_list = sorted(
         [dict(s) for s in raw_staff],
         key=lambda s: (0 if mentor_id and s["id"] == mentor_id else 1, (s["name"] or "").lower()),
     )
+    raw_teachers = conn.execute(
+        "SELECT id, name, subject, staff_user_id, mentor_id FROM teachers ORDER BY id"
+    ).fetchall()
+    subject_teachers = [dict(t) for t in raw_teachers]
+
     done_rows = conn.execute(
         "SELECT staff_id, teacher_id FROM teacher_feedback WHERE student_id = ?", (uid,)
     ).fetchall()
     staff_ids = {s["id"] for s in staff_list}
-    done = {
-        int(r["staff_id"] if r["staff_id"] is not None else r["teacher_id"])
-        for r in done_rows
-    } & staff_ids
+    teacher_neg_ids = {-int(t["id"]) for t in subject_teachers}
+
+    done_staff = set()
+    done_teachers = set()
+    for r in done_rows:
+        tid = int(r["teacher_id"])
+        if tid < 0 and tid in teacher_neg_ids:
+            done_teachers.add(-tid)
+        else:
+            sid = int(r["staff_id"] if r["staff_id"] is not None else tid)
+            if sid in staff_ids:
+                done_staff.add(sid)
+
     conn.close()
+    total_count = len(staff_list) + len(subject_teachers)
+    done_count = len(done_staff) + len(done_teachers)
     return render_template(
         "teacher_feedback.html",
         staff_list=staff_list,
+        subject_teachers=subject_teachers,
         mentor_id=mentor_id,
-        done=done,
-        total_staff=len(staff_list),
-        done_count=len(done),
+        done_staff=done_staff,
+        done_teachers=done_teachers,
+        total_staff=total_count,
+        done_count=done_count,
         staff_preview=app_db.is_staff_preview(),
     )
 
 
-@app.route('/staff-feedback')
+@app.route('/staff-feedback', methods=['GET', 'POST'])
 def staff_feedback_page():
     if not staff_required():
         return redirect('/staff-login')
     me_id = session["user_id"]
     conn = get_db()
+
+    if request.method == 'POST':
+        action = request.form.get('action', '')
+        if action == 'add_teacher':
+            tname = (request.form.get('name') or '').strip()[:80]
+            tsubj = (request.form.get('subject') or '').strip()[:80]
+            linked = to_number(request.form.get('staff_user_id'), int)
+            valid_staff = {
+                r["id"] for r in conn.execute("SELECT id FROM users WHERE role = 'staff'").fetchall()
+            }
+            if linked not in valid_staff:
+                linked = None
+            if tname and tsubj:
+                with conn:
+                    conn.execute(
+                        "INSERT INTO teachers (name, subject, staff_user_id, mentor_id) VALUES (?, ?, ?, ?)",
+                        (tname, tsubj, linked, me_id),
+                    )
+                conn.close()
+                flash(f"Added {tname} ({tsubj}) to student feedback list.", "success")
+            else:
+                conn.close()
+                flash("Please enter both teacher name and subject.", "error")
+            return redirect('/staff-feedback')
+        if action == 'delete_teacher':
+            tid = to_number(request.form.get('teacher_id'), int)
+            if tid is not None:
+                with conn:
+                    conn.execute("DELETE FROM teachers WHERE id = ?", (tid,))
+            conn.close()
+            flash("Teacher removed from feedback list.", "success")
+            return redirect('/staff-feedback')
+
     me = conn.execute("SELECT name FROM users WHERE id = ?", (me_id,)).fetchone()
     rows = conn.execute(
-        "SELECT rating, comment, submitted_at FROM teacher_feedback "
-        "WHERE staff_id = ? ORDER BY id DESC",
+        "SELECT teacher_id, teacher_label, rating, comment, submitted_at "
+        "FROM teacher_feedback "
+        "WHERE staff_id = ? "
+        "ORDER BY id DESC",
         (me_id,),
     ).fetchall()
+    # Also allow mentor to see feedback for unlinked default teachers (staff_id IS NULL)
+    unlinked_rows = conn.execute(
+        "SELECT teacher_id, teacher_label, rating, comment, submitted_at "
+        "FROM teacher_feedback "
+        "WHERE staff_id IS NULL AND teacher_id < 0 "
+        "ORDER BY id DESC",
+    ).fetchall()
+    all_staff = [
+        dict(r) for r in conn.execute(
+            "SELECT id, name, email FROM users WHERE role = 'staff' ORDER BY name"
+        ).fetchall()
+    ]
+    staff_name_map = {s["id"]: s["name"] for s in all_staff}
+    teachers = []
+    for t in conn.execute(
+        "SELECT id, name, subject, staff_user_id, mentor_id FROM teachers ORDER BY id"
+    ).fetchall():
+        d = dict(t)
+        d["linked_name"] = staff_name_map.get(d["staff_user_id"], "")
+        teachers.append(d)
     conn.close()
-    items = [dict(r) for r in rows]
-    total = len(items)
-    avg_rating = round(sum(i["rating"] for i in items) / total, 1) if total else 0
+
+    direct_items = [dict(r) for r in rows if int(r["teacher_id"]) > 0]
+    subject_items = [dict(r) for r in rows if int(r["teacher_id"]) < 0] + [dict(r) for r in unlinked_rows]
+    all_items = direct_items + subject_items
+    total = len(direct_items)
+    avg_rating = round(sum(i["rating"] for i in direct_items) / total, 1) if total else 0
     return render_template(
         "staff_feedback.html",
         staff_name=me["name"] if me else (session.get("name") or "Staff"),
-        items=items,
+        items=direct_items,
+        subject_items=subject_items,
+        teachers=teachers,
+        all_staff=all_staff,
         total=total,
+        subject_total=len(subject_items),
         avg_rating=avg_rating,
     )
 

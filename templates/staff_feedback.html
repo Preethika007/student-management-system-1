@@ -21,25 +21,37 @@
 </div>
 
 <div class="container py-4">
-  <p class="text-muted small mb-3">Private view: Only anonymous feedback submitted directly to <b>{{ staff_name }}</b> is shown here.</p>
+  {% with messages = get_flashed_messages(with_categories=true) %}
+    {% for cat, m in messages %}
+      <div class="alert alert-{{ 'danger' if cat == 'error' else 'success' }} py-2">{{ m }}</div>
+    {% endfor %}
+  {% endwith %}
+
+  <p class="text-muted small mb-3">Private view: Only anonymous feedback submitted directly to <b>{{ staff_name }}</b> (and your linked subject teachers) is shown here.</p>
 
   <div class="row g-3 mb-4">
-    <div class="col-6 col-md-3">
+    <div class="col-4">
       <div class="panel stat mb-0">
-        <small class="text-muted">Total Responses</small>
+        <small class="text-muted">Direct Feedback</small>
         <b>{{ total }}</b>
       </div>
     </div>
-    <div class="col-6 col-md-3">
+    <div class="col-4">
       <div class="panel stat mb-0">
         <small class="text-muted">Average Rating</small>
         <b>{{ avg_rating }} / 5</b>
       </div>
     </div>
+    <div class="col-4">
+      <div class="panel stat mb-0">
+        <small class="text-muted">Subject Teachers</small>
+        <b>{{ subject_total }}</b>
+      </div>
+    </div>
   </div>
 
   <div class="panel">
-    <h5 class="mb-3">Feedback Received</h5>
+    <h5 class="mb-3">Feedback Received for {{ staff_name }}</h5>
     {% if items %}
     <div class="table-responsive">
       <table class="table align-middle mb-0">
@@ -60,8 +72,82 @@
       </table>
     </div>
     {% else %}
-    <div class="text-center text-muted py-4">No feedback submitted for you yet.</div>
+    <div class="text-center text-muted py-3">No direct feedback submitted for you yet.</div>
     {% endif %}
+  </div>
+
+  <div class="panel">
+    <h5 class="mb-3">Subject Teacher Feedback</h5>
+    {% if subject_items %}
+    <div class="table-responsive">
+      <table class="table align-middle mb-0">
+        <thead><tr><th>Teacher (Subject)</th><th>Rating</th><th>Comment</th><th>Date</th></tr></thead>
+        <tbody>
+          {% for f in subject_items %}
+          <tr>
+            <td><b>{{ f.teacher_label or 'Subject Teacher' }}</b></td>
+            <td>
+              <span class="stars">{{ '★' * f.rating }}{{ '☆' * (5 - f.rating) }}</span>
+              <small class="text-muted ms-1">({{ f.rating }}/5)</small>
+            </td>
+            <td>{{ f.comment or 'No comment provided' }}</td>
+            <td class="text-muted small">{{ f.submitted_at }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+    <div class="text-center text-muted py-3">No subject teacher feedback yet.</div>
+    {% endif %}
+  </div>
+
+  <div class="panel">
+    <h5 class="mb-3">Manage Subject Teachers (shown to students)</h5>
+    <form method="POST" class="row g-2 mb-3">
+      <input type="hidden" name="action" value="add_teacher">
+      <div class="col-md-3">
+        <input class="form-control" name="name" placeholder="Teacher Name" required>
+      </div>
+      <div class="col-md-3">
+        <input class="form-control" name="subject" placeholder="Subject" required>
+      </div>
+      <div class="col-md-4">
+        <select class="form-select" name="staff_user_id">
+          <option value="">Link to Staff Login (optional)</option>
+          {% for s in all_staff %}
+          <option value="{{ s.id }}">{{ s.name }} ({{ s.email }})</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="col-md-2">
+        <button class="btn btn-primary w-100" type="submit">Add</button>
+      </div>
+    </form>
+
+    <div class="table-responsive">
+      <table class="table align-middle mb-0">
+        <thead><tr><th>Teacher</th><th>Subject</th><th>Linked Staff</th><th></th></tr></thead>
+        <tbody>
+          {% for t in teachers %}
+          <tr>
+            <td>{{ t.name }}</td>
+            <td>{{ t.subject }}</td>
+            <td class="text-muted small">{{ t.linked_name or 'Class Mentor' }}</td>
+            <td class="text-end">
+              <form method="POST" style="display:inline" onsubmit="return confirm('Remove this teacher?')">
+                <input type="hidden" name="action" value="delete_teacher">
+                <input type="hidden" name="teacher_id" value="{{ t.id }}">
+                <button class="btn btn-sm btn-outline-danger" type="submit">Remove</button>
+              </form>
+            </td>
+          </tr>
+          {% else %}
+          <tr><td colspan="4" class="text-center text-muted">No subject teachers added yet.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
   </div>
 </div>
 </body>
