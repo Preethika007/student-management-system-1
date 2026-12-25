@@ -14,7 +14,10 @@ MIN_PERCENT = 70            # alert comes only below this
 DB = os.path.join(os.path.dirname(os.path.abspath(__file__)), "attendance.db")
 
 def student():
-    # finds who is logged in
+    # prefers active student (logged-in student or staff previewing a mentee)
+    active = app_db.active_student_key()
+    if active:
+        return active
     for key in ("student_id", "user_id", "_user_id", "email", "username", "id"):
         if session.get(key):
             return str(session[key])
@@ -31,6 +34,8 @@ def present_days(who):
     return days
 
 def mark_present():
+    if app_db.is_staff_preview():
+        return redirect("/student-dashboard")
     who, today = student(), date.today()
     if who and today >= START and today.weekday() != 6:
         con = db()
@@ -137,9 +142,11 @@ def mark_card():
     if not who:
         return ""
     if today.isoformat() in present_days(who):
-        inside = '<b style="color:#2e7d32">&#10004; You are marked Present today</b>'
+        inside = '<b style="color:#2e7d32">&#10004; Marked Present today</b>'
     elif today.weekday() == 6 or today < START:
         inside = "<b>No attendance today</b>"
+    elif app_db.is_staff_preview():
+        inside = '<span style="color:#6b7280;font-weight:600">Not marked Present yet (read-only preview)</span>'
     else:
         inside = '<form method="post" action="/attendance/mark" style="margin:0"><button style="background:#2e7d32;color:white;border:0;border-radius:8px;padding:12px 20px;font-weight:bold;cursor:pointer">Mark Present</button></form>'
     return f"""<div id="markcard" style="background:white;border-radius:12px;padding:16px;margin:16px 0;display:flex;gap:20px;align-items:center;flex-wrap:wrap">

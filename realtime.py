@@ -303,7 +303,10 @@ def realtime_stream():
     if not uid or role not in ("staff", "student"):
         return ("Unauthorized", 401)
 
-    channels = ["global", "staff"] if role == "staff" else ["global", f"student:{uid}"]
+    if app_db.is_staff_preview():
+        channels = ["global", f"student:{session.get('view_student_id')}"]
+    else:
+        channels = ["global", "staff"] if role == "staff" else ["global", f"student:{uid}"]
 
     def generate():
         last_versions, _ = app_db.get_channel_versions(channels)
@@ -356,7 +359,7 @@ def realtime_state():
 
     conn = app_db.get_conn()
     try:
-        if role == "staff":
+        if role == "staff" and not app_db.is_staff_preview():
             profile_sql = (
                 "SELECT u.id, u.name, u.email, u.active, u.mentor_id, m.name AS mentor_name, "
                 "s.department, s.year, s.phone, s.cgpa, s.pgpa, s.achievements, "
@@ -410,6 +413,7 @@ def realtime_state():
                 "versions": versions,
             })
 
+        student_uid = app_db.active_student_id()
         me = conn.execute(
             "SELECT u.id, u.name, u.email, u.active, u.mentor_id, m.name AS mentor_name, "
             "s.department, s.year, s.phone, s.cgpa, s.pgpa, s.achievements, "
@@ -418,7 +422,7 @@ def realtime_state():
             "LEFT JOIN users m ON m.id = u.mentor_id "
             "LEFT JOIN students s ON s.user_id = u.id "
             "WHERE u.id = ? AND u.role = 'student'",
-            (uid,),
+            (student_uid,),
         ).fetchone()
         if not me:
             return jsonify({"error": "not_found"}), 404
@@ -426,21 +430,21 @@ def realtime_state():
         today = date.today()
         today_marked = conn.execute(
             "SELECT 1 FROM checkin WHERE student = ? AND day = ?",
-            (str(uid), today.isoformat()),
+            (str(student_uid), today.isoformat()),
         ).fetchone() is not None
         pending_leaves = conn.execute(
             "SELECT COUNT(*) FROM leaves WHERE student = ? AND status = 'Pending'",
-            (str(uid),),
+            (str(student_uid),),
         ).fetchone()[0]
         ht = conn.execute(
             "SELECT status FROM hall_requests WHERE user_id = ? ORDER BY id DESC LIMIT 1",
-            (uid,),
+            (student_uid,),
         ).fetchone()
         fee_row = conn.execute(
             "SELECT COALESCE(SUM(total - paid), 0) FROM student_fees WHERE student_id = ?",
-            (uid,),
+            (student_uid,),
         ).fetchone()
-        versions, _ = app_db.get_channel_versions(["global", f"student:{uid}"])
+        versions, _ = app_db.get_channel_versions(["global", f"student:{student_uid}"])
         return jsonify({
             "role": "student",
             "profile": {

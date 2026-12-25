@@ -3,31 +3,44 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Manage Exams</title>
+<title>Manage Exams &amp; Hall Tickets - EduTrack</title>
 <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
 <style>
   body { background:#f7f5fb; font-family:'Segoe UI',sans-serif; }
-  .bar { background:#3f1d61; color:#fff; padding:14px 22px; display:flex; justify-content:space-between; align-items:center; }
+  .bar { background:#3f1d61; color:#fff; padding:14px 22px; display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap; }
   .bar a { color:#e9ddf7; text-decoration:none; }
   .panel { background:#fff; border-radius:14px; padding:20px; box-shadow:0 2px 8px rgba(0,0,0,.06); margin-bottom:20px; }
   h5 { color:#3f1d61; font-weight:700; }
   .btn-purple { background:#5b2a86; color:#fff; border:none; }
   .btn-purple:hover { background:#3f1d61; color:#fff; }
   thead th { background:#f4effa; color:#3f1d61; }
+  tr.edit-row td { background:#faf7ff; }
 </style>
 </head>
 <body>
 <div class="bar">
-  <strong>EduTrack - Manage Exams</strong>
-  <a href="/staff-dashboard">&larr; Back to Dashboard</a>
+  <strong>EduTrack - Manage Exams &amp; Hall Tickets</strong>
+  <div class="d-flex gap-3 align-items-center">
+    {% if selected_student_id %}
+    <a href="/staff-hall-ticket/{{ selected_student_id }}" class="btn btn-sm btn-warning text-dark fw-semibold">Edit Student Hall Ticket</a>
+    <a href="/view-student/{{ selected_student_id }}?next=/exam_schedule" class="btn btn-sm btn-light text-dark fw-semibold">Preview Student Exams</a>
+    {% endif %}
+    <a href="{{ back_url or '/staff-dashboard' }}">&larr; Back</a>
+  </div>
 </div>
 
 <div class="container py-4">
 
+  {% with messages = get_flashed_messages(with_categories=true) %}
+    {% for cat, m in messages %}
+      <div class="alert alert-{{ 'danger' if cat == 'error' else 'success' }} py-2">{{ m }}</div>
+    {% endfor %}
+  {% endwith %}
+
   <!-- Add exam -->
-  <div class="panel">
+  <div class="panel" id="exams-section">
     <h5 class="mb-3">Add Exam</h5>
-    <form method="POST" action="/staff_exams/add" class="row g-2">
+    <form method="POST" action="/staff_exams/add{% if selected_student_id %}?student_id={{ selected_student_id }}{% endif %}" class="row g-2">
       <div class="col-6 col-md-2"><input class="form-control" name="code" placeholder="Code (CS3501)" required></div>
       <div class="col-6 col-md-3"><input class="form-control" name="subject" placeholder="Subject" required></div>
       <div class="col-6 col-md-2"><input class="form-control" type="date" name="exam_date" required></div>
@@ -41,25 +54,89 @@
     </form>
   </div>
 
-  <!-- Exams list -->
+  <!-- Exams list with inline Edit -->
   <div class="panel">
     <h5 class="mb-3">Published Exams</h5>
     <div class="table-responsive">
       <table class="table align-middle">
-        <thead><tr><th>Code</th><th>Subject</th><th>Date</th><th>Session</th><th>Time</th><th></th></tr></thead>
+        <thead><tr><th>Code</th><th>Subject</th><th>Date</th><th>Session</th><th>Time</th><th>Actions</th></tr></thead>
         <tbody>
           {% for e in exams %}
           <tr>
             <td>{{ e.code }}</td><td>{{ e.subject }}</td><td>{{ e.exam_date }}</td>
             <td>{{ e.session }}</td><td>{{ e.time }}</td>
             <td>
-              <form method="POST" action="/staff_exams/delete/{{ e.id }}" onsubmit="return confirm('Delete this exam?')">
-                <button class="btn btn-sm btn-outline-danger">Delete</button>
+              <div class="d-flex gap-2">
+                <button type="button" class="btn btn-sm btn-outline-primary"
+                        onclick="toggleEdit({{ e.id }})">Edit</button>
+                <form method="POST" action="/staff_exams/delete/{{ e.id }}{% if selected_student_id %}?student_id={{ selected_student_id }}{% endif %}"
+                      onsubmit="return confirm('Delete this exam?')">
+                  <button class="btn btn-sm btn-outline-danger">Delete</button>
+                </form>
+              </div>
+            </td>
+          </tr>
+          <tr id="edit-row-{{ e.id }}" class="edit-row" style="display:none">
+            <td colspan="6">
+              <form method="POST" action="/staff_exams/edit/{{ e.id }}{% if selected_student_id %}?student_id={{ selected_student_id }}{% endif %}" class="row g-2 align-items-center">
+                <div class="col-6 col-md-2">
+                  <input class="form-control form-control-sm" name="code" value="{{ e.code }}" required placeholder="Code">
+                </div>
+                <div class="col-6 col-md-3">
+                  <input class="form-control form-control-sm" name="subject" value="{{ e.subject }}" required placeholder="Subject">
+                </div>
+                <div class="col-6 col-md-2">
+                  <input class="form-control form-control-sm" type="date" name="exam_date" value="{{ e.exam_date }}" required>
+                </div>
+                <div class="col-6 col-md-1">
+                  <select class="form-select form-select-sm" name="session">
+                    <option {% if e.session == 'FN' %}selected{% endif %}>FN</option>
+                    <option {% if e.session == 'AN' %}selected{% endif %}>AN</option>
+                  </select>
+                </div>
+                <div class="col-8 col-md-2">
+                  <input class="form-control form-control-sm" name="time" value="{{ e.time }}" required placeholder="Time">
+                </div>
+                <div class="col-4 col-md-2 d-flex gap-1">
+                  <button class="btn btn-sm btn-success w-100">Save</button>
+                  <button type="button" class="btn btn-sm btn-secondary" onclick="toggleEdit({{ e.id }})">Cancel</button>
+                </div>
               </form>
             </td>
           </tr>
           {% else %}
           <tr><td colspan="6" class="text-muted text-center">No exams added yet.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- Student Hall Tickets management -->
+  <div class="panel" id="hall-tickets-section">
+    <h5 class="mb-3">Edit Student Hall Tickets (My Mentees)</h5>
+    <div class="table-responsive">
+      <table class="table align-middle">
+        <thead><tr><th>Student</th><th>Register No</th><th>Hall</th><th>Seat</th><th>Status</th><th>Action</th></tr></thead>
+        <tbody>
+          {% for m in mentees %}
+          <tr {% if selected_student_id and m.id == selected_student_id %}class="table-warning"{% endif %}>
+            <td><strong>{{ m.name }}</strong><br><small class="text-muted">{{ m.email }}</small></td>
+            <td>{{ m.reg_no or '-' }}</td>
+            <td>{{ m.hall or 'To be assigned' }}</td>
+            <td>{{ m.seat or '-' }}</td>
+            <td>
+              {% if m.ht_status == 'Approved' %}<span class="badge bg-success">Approved</span>
+              {% elif m.ht_status == 'Rejected' %}<span class="badge bg-danger">Rejected</span>
+              {% elif m.ht_status == 'Pending' %}<span class="badge bg-warning text-dark">Pending</span>
+              {% else %}<span class="badge bg-secondary">Not requested</span>{% endif %}
+            </td>
+            <td>
+              <a href="/staff-hall-ticket/{{ m.id }}" class="btn btn-sm btn-purple">Edit Hall Ticket</a>
+            </td>
+          </tr>
+          {% else %}
+          <tr><td colspan="6" class="text-muted text-center">No mentees assigned yet.</td></tr>
           {% endfor %}
         </tbody>
       </table>
@@ -84,10 +161,10 @@
             <td>
               {% if r.status == 'Pending' %}
               <div class="d-flex gap-2 flex-wrap">
-                <form method="POST" action="/staff_exams/hall/{{ r.id }}/approve">
+                <form method="POST" action="/staff_exams/hall/{{ r.id }}/approve{% if selected_student_id %}?student_id={{ selected_student_id }}{% endif %}">
                   <button class="btn btn-sm btn-success">Approve</button>
                 </form>
-                <form method="POST" action="/staff_exams/hall/{{ r.id }}/reject" class="d-flex gap-1">
+                <form method="POST" action="/staff_exams/hall/{{ r.id }}/reject{% if selected_student_id %}?student_id={{ selected_student_id }}{% endif %}" class="d-flex gap-1">
                   <input class="form-control form-control-sm" name="reason" placeholder="Reject reason">
                   <button class="btn btn-sm btn-outline-danger">Reject</button>
                 </form>
@@ -104,5 +181,12 @@
   </div>
 
 </div>
+<script>
+function toggleEdit(id) {
+  var row = document.getElementById('edit-row-' + id);
+  if (!row) return;
+  row.style.display = row.style.display === 'none' ? '' : 'none';
+}
+</script>
 </body>
 </html>

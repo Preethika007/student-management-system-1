@@ -9,7 +9,7 @@ import os
 import sqlite3
 import threading
 from datetime import datetime, timezone
-from flask import send_file
+from flask import send_file, session
 
 try:
     import psycopg2
@@ -452,6 +452,17 @@ def init_all_dbs():
             )""")
             add_missing_columns(conn, "hall_requests", {"user_id": "INTEGER"})
 
+            conn.execute("""CREATE TABLE IF NOT EXISTS hall_tickets (
+                user_id INTEGER PRIMARY KEY,
+                college_name TEXT DEFAULT '',
+                exam_title TEXT DEFAULT '',
+                reg_no TEXT DEFAULT '',
+                hall TEXT DEFAULT '',
+                seat TEXT DEFAULT '',
+                instructions TEXT DEFAULT '',
+                updated_at TEXT DEFAULT ''
+            )""")
+
             conn.execute(f"""CREATE TABLE IF NOT EXISTS student_fees (
                 id {pk},
                 student_id INTEGER NOT NULL,
@@ -680,3 +691,23 @@ def wait_for_realtime(timeout=1.0):
     """Sleep briefly until a local publish occurs or timeout expires."""
     with _LOCAL_NOTIFY:
         _LOCAL_NOTIFY.wait(timeout=timeout)
+
+
+def is_staff_preview():
+    """True when a logged-in staff member is previewing a mentee's student portal."""
+    return session.get("role") == "staff" and bool(session.get("view_student_id"))
+
+
+def active_student_id():
+    """Return the active student user_id (either logged-in student or staff preview)."""
+    if session.get("role") == "student":
+        return session.get("user_id")
+    if is_staff_preview():
+        return session.get("view_student_id")
+    return None
+
+
+def active_student_key():
+    """Return the active student ID as a string key for attendance/marks/docs/leaves/events."""
+    sid = active_student_id()
+    return str(sid) if sid is not None else None

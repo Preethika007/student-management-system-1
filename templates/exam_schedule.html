@@ -110,7 +110,7 @@
 
         <div class="ticket {% if ht_status != 'Approved' %}locked{% endif %}">
           <div class="th">
-            <h3>YOUR COLLEGE NAME</h3>
+            <h3>{{ student.college_name or 'YOUR COLLEGE NAME' }}</h3>
             <div>HALL TICKET</div>
             <div style="font-size:13px">{{ student.exam }}</div>
           </div>
@@ -148,10 +148,9 @@
           <div style="font-size:13px;margin-top:10px">
             <strong>Instructions:</strong>
             <ol style="margin:4px 0 0 18px;padding:0">
-              <li>Bring this hall ticket and your college ID card to every exam.</li>
-              <li>Reach the exam hall 15 minutes before the start time.</li>
-              <li>Mobile phones and smart watches are strictly prohibited.</li>
-              <li>Malpractice will lead to disciplinary action.</li>
+              {% for line in student.instructions %}
+              <li>{{ line }}</li>
+              {% endfor %}
             </ol>
           </div>
 
@@ -173,15 +172,21 @@
           {% elif ht_status == 'Rejected' %}
             <span class="badge b-no">Rejected</span>
             <p style="margin:10px 0">Reason: {{ ht_reason }}</p>
+            {% if not staff_preview %}
             <form method="POST" action="/hall_ticket/request">
               <button class="btn2">Request Again</button>
             </form>
+            {% endif %}
 
           {% else %}
             <p style="margin:0 0 12px">Hall ticket download செய்ய, mentor approval வேண்டும்.</p>
+            {% if not staff_preview %}
             <form method="POST" action="/hall_ticket/request">
               <button class="btn2">Request Mentor Approval</button>
             </form>
+            {% else %}
+            <span class="badge b-pend">Read-only preview</span>
+            {% endif %}
           {% endif %}
         </div>
 

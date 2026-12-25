@@ -10,7 +10,10 @@ import db as app_db
 DB = os.path.join(os.path.dirname(os.path.abspath(__file__)), "attendance.db")
 
 def student():
-    # finds who is logged in
+    # prefers active student (logged-in student or staff previewing a mentee)
+    active = app_db.active_student_key()
+    if active:
+        return active
     for key in ("student_id", "user_id", "_user_id", "email", "username", "id"):
         if session.get(key):
             return str(session[key])
@@ -126,6 +129,9 @@ def certificates_page():
                   f'<div class="card">{form}</div><div class="card">{table}</div>')
 
 def certificates_upload():
+    if app_db.is_staff_preview():
+        kind = "ach" if request.form.get("kind") == "ach" else "cert"
+        return redirect(f"/certificates?view={kind}&msg=Read-only preview mode")
     who = student()
     if not who:
         return redirect("/student-login")
@@ -177,6 +183,8 @@ def certificates_file(doc_id):
     return resp
 
 def certificates_delete(doc_id):
+    if app_db.is_staff_preview():
+        return redirect("/certificates?msg=Read-only preview mode")
     who = student()
     if not who:
         return redirect("/student-login")
@@ -304,6 +312,8 @@ def documents_page():
                   f'<div class="card"><div class="pills">{tabs_html("docs")}</div></div>{head}{banner}<div class="dgrid">{cards}</div>')
 
 def documents_save(dtype):
+    if app_db.is_staff_preview():
+        return redirect("/certificates?view=docs&msg=Read-only preview mode")
     who = student()
     if not who:
         return redirect("/student-login")
@@ -372,6 +382,8 @@ def documents_file(dtype):
     return resp
 
 def documents_remove(dtype):
+    if app_db.is_staff_preview():
+        return redirect("/certificates?view=docs&msg=Read-only preview mode")
     who = student()
     if not who:
         return redirect("/student-login")

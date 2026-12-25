@@ -174,6 +174,8 @@ SQL_LAST = "SELECT name,regno,dept,year,phone,email FROM event_reg WHERE student
 
 
 def event_register(eid):
+    if app_db.is_staff_preview():
+        return redirect("/events?tab=events&msg=Read-only preview mode")
     # GET = shows the details form, POST = checks the details and registers
     who = student()
     if not who:
@@ -240,6 +242,8 @@ def event_register(eid):
 
 
 def event_unregister(eid):
+    if app_db.is_staff_preview():
+        return redirect("/events?tab=mine&msg=Read-only preview mode")
     who = student()
     if not who:
         return redirect("/student-login")
@@ -257,6 +261,8 @@ def event_unregister(eid):
 
 
 def club_join(cid):
+    if app_db.is_staff_preview():
+        return redirect("/events?tab=clubs&msg=Read-only preview mode")
     who = student()
     if not who:
         return redirect("/student-login")
@@ -282,6 +288,8 @@ def club_join(cid):
 
 
 def club_leave(cid):
+    if app_db.is_staff_preview():
+        return redirect("/events?tab=clubs&msg=Read-only preview mode")
     who = student()
     if not who:
         return redirect("/student-login")
@@ -299,6 +307,8 @@ def club_leave(cid):
 
 
 def event_cert(eid):
+    if app_db.is_staff_preview():
+        return redirect("/events?tab=mine&msg=Read-only preview mode")
     # saves the participation certificate into the Certificates page
     who = student()
     if not who:

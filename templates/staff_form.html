@@ -1,10 +1,24 @@
 {% extends "eh_base.html" %}
+{% block title %}Edit Home Page Details - EduTrack{% endblock %}
 {% block body %}
-<header>EduTrack · Staff: Student Details Entry</header>
+<header style="display:flex;align-items:center;justify-content:space-between;gap:12px">
+  <span>EduTrack &middot; Staff: Home Page Details{% if student_name %} ({{ student_name }}){% endif %}</span>
+  <div style="display:flex;gap:8px;align-items:center">
+    {% if target_uid %}
+    <a href="/view-student/{{ target_uid }}?next=/student-home"
+       style="background:#fbc531;color:#1f2937;padding:7px 14px;border-radius:8px;font-size:14px;text-decoration:none;font-weight:700">
+      &#128065; Preview Home
+    </a>
+    {% endif %}
+    <a href="{{ back_url or url_for('edutrack_home.staff_list') }}"
+       style="background:#ffffff26;color:#fff;padding:7px 14px;border-radius:8px;font-size:14px;text-decoration:none">
+      &larr; Back
+    </a>
+  </div>
+</header>
 <main>
-  <a href="{{ url_for('edutrack_home.staff_list') }}">&larr; Student list</a>
-  {% if saved %}<div class="card" role="status">Details saved.</div>{% endif %}
-  {% if error %}<div class="card" role="alert">{{ error }}</div>{% endif %}
+  {% if saved %}<div class="card" role="status" style="background:#e3f6ea;color:#1d6b3a;font-weight:600">Home page details saved successfully.</div>{% endif %}
+  {% if error %}<div class="card" role="alert" style="background:#fde8e6;color:#a32;font-weight:600">{{ error }}</div>{% endif %}
   <form method="post" enctype="multipart/form-data" style="display:flex;flex-direction:column;gap:20px">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     {% for title, items in sections %}
@@ -28,13 +42,28 @@
         </div>
         {% endfor %}
         {% if title == 'Student Profile' %}
-        <div><label for="photo">Profile Photo (JPG/PNG)</label>
-             <input id="photo" name="photo" type="file" accept=".jpg,.jpeg,.png"></div>
+        <div>
+          <label for="photo">Profile Photo (JPG/PNG)</label>
+          <input id="photo" name="photo" type="file" accept=".jpg,.jpeg,.png">
+          {% if data.get('photo') and data.get('college_id') %}
+          <div style="margin-top:8px;display:flex;align-items:center;gap:10px">
+            <img src="{{ url_for('edutrack_home.photo', cid=data.get('college_id')) }}" alt="Current photo"
+                 style="width:44px;height:44px;border-radius:50%;object-fit:cover;border:1px solid #cbd5e1">
+            <small style="color:#454b63">Current photo saved</small>
+          </div>
+          {% endif %}
+        </div>
         {% endif %}
       </div>
     </section>
     {% endfor %}
-    <button class="btn" type="submit">Save Student Details</button>
+    <div style="display:flex;gap:12px;justify-content:flex-end">
+      <a href="{{ back_url or url_for('edutrack_home.staff_list') }}"
+         style="height:44px;display:inline-flex;align-items:center;padding:0 22px;border-radius:8px;background:#eef1f8;color:#141a4a;text-decoration:none;font-weight:700">
+        Cancel
+      </a>
+      <button class="btn" type="submit">Save Home Page Details</button>
+    </div>
   </form>
 </main>
 {% endblock %}

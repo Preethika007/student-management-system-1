@@ -7,12 +7,15 @@
 <style>
 *{box-sizing:border-box}
 body{margin:0;font-family:Segoe UI,Arial,sans-serif;background:#e9eef5;color:#1c2540}
-header{background:#0b1040;color:#fff;padding:0 28px;height:60px;display:flex;align-items:center;justify-content:space-between}
+header{background:#0b1040;color:#fff;padding:0 28px;height:60px;display:flex;align-items:center;justify-content:space-between;gap:12px}
 header b{font-size:20px}
-header a{color:#fff;text-decoration:none;font-size:15px;background:#ffffff26;padding:8px 18px;border-radius:8px}.page{display:flex;gap:20px;padding:20px 28px;align-items:flex-start}
+header .hbtns{display:flex;gap:8px;align-items:center}
+header a{color:#fff;text-decoration:none;font-size:14px;background:#ffffff26;padding:8px 16px;border-radius:8px}
+header a.preview{background:#fbc531;color:#1f2937;font-weight:700}
+.page{display:flex;gap:20px;padding:20px 28px;align-items:flex-start}
 .panel{background:#fff;border-radius:12px;box-shadow:0 2px 10px rgba(0,0,0,.08);padding:22px}
 .main{flex:1;min-width:0}
-.side{width:300px;flex-shrink:0}
+.side{width:320px;flex-shrink:0}
 h2{margin:0 0 4px;font-size:22px}
 .sub{color:#667;font-size:14px;margin-bottom:6px}
 h3{margin:26px 0 4px;padding-top:16px;border-top:1px dashed #c8d0e0;color:#243a8f;font-size:16px}
@@ -22,14 +25,14 @@ label{display:block;margin-top:14px;font-weight:600;font-size:14px}
 input,select{width:100%;padding:11px;margin-top:5px;border:1px solid #b9c2d6;border-radius:8px;font-size:15px;background:#fff}
 input:focus,select:focus{outline:2px solid #243a8f33;border-color:#243a8f}
 .err{background:#fde8e6;color:#a32;padding:10px;border-radius:8px;margin-bottom:12px}
-.actions{display:flex;gap:12px;margin-top:26px}
+.actions{display:flex;gap:12px;margin-top:26px;flex-wrap:wrap}
 .btn{padding:13px 34px;border:0;border-radius:8px;background:#243a8f;color:#fff;font-size:16px;cursor:pointer}
 .cancel{padding:13px 24px;border-radius:8px;background:#eef1f8;color:#243a8f;text-decoration:none;font-size:16px}
 .side h3{margin:0 0 12px;padding:0;border:0}
-.tile{display:flex;align-items:center;gap:14px;padding:14px;margin-bottom:10px;border-radius:10px;
+.tile{display:flex;align-items:center;gap:14px;padding:12px 14px;margin-bottom:10px;border-radius:10px;
   background:#f6f8fd;border-left:5px solid var(--c);text-decoration:none;color:#1c2540;transition:background .15s}
 .tile:hover{background:#eaeffb}
-.tile .ic{font-size:26px;width:36px;text-align:center}
+.tile .ic{font-size:24px;width:34px;text-align:center}
 .tile b{display:block;font-size:15px}
 .tile small{color:#667;font-size:12px}
 @media(max-width:900px){.page{flex-direction:column;padding:14px}.side{width:100%}.grid,.grid.two{grid-template-columns:1fr}}
@@ -38,8 +41,13 @@ input:focus,select:focus{outline:2px solid #243a8f33;border-color:#243a8f}
 <body>
 
 <header>
-  <b>EduTrack - Edit attendance</b>
-  <a href="/edit-student/{{ s.id }}">&larr; Back</a>
+  <b>EduTrack - {% if mode == 'add' %}Add student{% elif mode == 'self' %}Edit my profile{% else %}Edit student{% endif %}</b>
+  <div class="hbtns">
+    {% if mode == 'edit' %}
+    <a class="preview" href="/view-student/{{ s.id }}">&#128065; View as Student</a>
+    {% endif %}
+    <a href="{{ '/student-dashboard' if mode == 'self' else '/staff-dashboard' }}">&larr; Back</a>
+  </div>
 </header>
 <div class="page">
 
@@ -140,6 +148,8 @@ input:focus,select:focus{outline:2px solid #243a8f33;border-color:#243a8f}
 {% if mode == 'edit' %}
 <div class="side panel">
   <h3>Manage this student</h3>
+  <a class="tile" style="--c:#1e3c72" href="/staff-home/{{ s.id }}">
+    <span class="ic">&#127968;</span><span><b>Home Page</b><small>Profile, personal, parent &amp; bus details</small></span></a>
   <a class="tile" style="--c:#1e9bd7" href="/staff-attendance/{{ s.id }}">
     <span class="ic">&#128197;</span><span><b>Attendance</b><small>Tick present days</small></span></a>
   <a class="tile" style="--c:#6d46a8" href="/staff-marks/{{ s.id }}">
@@ -147,28 +157,18 @@ input:focus,select:focus{outline:2px solid #243a8f33;border-color:#243a8f}
   <a class="tile" style="--c:#e9a825" href="/staff-certificates/{{ s.id }}">
     <span class="ic">&#127942;</span><span><b>Certificates</b><small>Certificates &amp; achievements</small></span></a>
   <a class="tile" style="--c:#0f6e56" href="/staff-fees/{{ s.id }}">
-  <span class="ic">&#128176;</span><span><b>Fees</b><small>Fees &amp; payments</small></span></a>
-    <a class="tile" style="--c:#2e8b57" href="/staff-leave/{{ s.id }}">
+    <span class="ic">&#128176;</span><span><b>Fees</b><small>Fees &amp; payments</small></span></a>
+  <a class="tile" style="--c:#2e8b57" href="/staff-leave/{{ s.id }}">
     <span class="ic">&#128221;</span><span><b>Leave / OD</b><small>Approve or reject requests</small></span></a>
+  <a class="tile" style="--c:#4f46e5" href="/staff_exams?student_id={{ s.id }}">
+    <span class="ic">&#128203;</span><span><b>Exams</b><small>Add, edit or delete exam schedule</small></span></a>
+  <a class="tile" style="--c:#db2777" href="/staff-hall-ticket/{{ s.id }}">
+    <span class="ic">&#127915;</span><span><b>Hall Ticket</b><small>Edit hall, seat, exam title &amp; approve</small></span></a>
   <a class="tile" style="--c:#c0392b" href="/staff-events">
     <span class="ic">&#127881;</span><span><b>Events &amp; Clubs</b><small>All students</small></span></a>
 </div>
 {% endif %}
 
 </div>
-<script>
-window.addEventListener('load', () => {
-  if (!/^\/edit-student\/\d+\/?$/.test(location.pathname)) return;
-  const b = [...document.querySelectorAll('a, button')]
-    .filter(e => /^\W*Back$/i.test(e.textContent.trim()))
-    .sort((x, y) => x.getBoundingClientRect().top - y.getBoundingClientRect().top);
-  if (b.length < 2) return;
-  b.slice(1).forEach(e => e.style.setProperty('display', 'none', 'important'));
-  b[0].addEventListener('click', ev => {
-    ev.preventDefault();
-    location.href = '/staff-dashboard';
-  });
-});
-</script>
 </body>
 </html>

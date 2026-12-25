@@ -21,7 +21,10 @@ KINDS = {"leave": "Leave", "od": "OD (On Duty)", "medical": "Medical Leave"}
 
 
 def student():
-    # finds who is logged in
+    # prefers active student (logged-in student or staff previewing a mentee)
+    active = app_db.active_student_key()
+    if active:
+        return active
     for key in ("student_id", "user_id", "_user_id", "email", "username", "id"):
         if session.get(key):
             return str(session[key])
@@ -201,6 +204,8 @@ def leave_page():
 
 
 def leave_apply():
+    if app_db.is_staff_preview():
+        return redirect("/leave?msg=Read-only preview mode")
     who = student()
     if not who:
         return redirect("/student-login")
@@ -275,6 +280,8 @@ def leave_file(lid):
 
 
 def leave_cancel(lid):
+    if app_db.is_staff_preview():
+        return redirect("/leave?msg=Read-only preview mode")
     who = student()
     if not who:
         return redirect("/student-login")

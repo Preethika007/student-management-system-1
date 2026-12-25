@@ -73,7 +73,7 @@ def clean_year(text):
 
 def get_staff_list(conn):
     return conn.execute(
-        "SELECT id, name FROM users WHERE role = 'staff' ORDER BY name"
+        "SELECT id, name, email FROM users WHERE role = 'staff' ORDER BY name"
     ).fetchall()
 
 
@@ -227,6 +227,39 @@ def staff_login():
     return do_login("staff", "staff_login.html", "/staff-dashboard")
 
 
+DEFAULT_HALL_INSTRUCTIONS = [
+    "Bring this hall ticket and your college ID card to every exam.",
+    "Reach the exam hall 15 minutes before the start time.",
+    "Mobile phones and smart watches are strictly prohibited.",
+    "Malpractice will lead to disciplinary action.",
+]
+
+
+def _get_preview_student(conn):
+    """Return the mentee row if staff is currently previewing a valid mentee, else None."""
+    if not app_db.is_staff_preview():
+        return None
+    vid = session.get("view_student_id")
+    student = get_my_student(conn, vid)
+    if student is None:
+        session.pop("view_student_id", None)
+        session.pop("view_student_name", None)
+    return student
+
+
+def _active_student_id(conn):
+    """Return user_id of logged-in student or verified staff-previewed mentee."""
+    if session.get("role") == "student":
+        return session.get("user_id")
+    preview = _get_preview_student(conn)
+    return preview["id"] if preview else None
+
+
+def _clear_staff_preview():
+    session.pop("view_student_id", None)
+    session.pop("view_student_name", None)
+
+
 @app.route("/register", methods=["GET", "POST"])
 def register():
     conn = get_db()
@@ -234,43 +267,77 @@ def register():
     if request.method == "POST":
         name = request.form["name"].strip()
         email = clean_email(request.form["email"])
-        password = generate_password_hash(request.form["password"])
+        raw_password = request.form["password"]
         role = request.form.get("role", "student")
         mentor_id = to_number(request.form.get("mentor_id"), int)
+        department = request.form.get("department", "").strip()
+        year = clean_year(request.form.get("year"))
+        form_data = {
+            "name": name,
+            "email": email,
+            "role": role,
+            "mentor_id": "" if mentor_id is None else str(mentor_id),
+            "department": department,
+            "year": year,
+        }
 
         error = None
+        valid_mentor_ids = {m["id"]: m["name"] for m in mentors}
         if role == "staff":
             if request.form.get("staff_code", "").strip() != STAFF_CODE:
                 error = "Wrong staff code"
             active, mentor_id = 1, None
         else:
             role, active = "student", 0
-            mentor_id = None
+            if mentors and mentor_id not in valid_mentor_ids:
+                error = "Please select your mentor from the list"
+            elif mentor_id not in valid_mentor_ids:
+                mentor_id = None
+
         if error is None:
+            password = generate_password_hash(raw_password)
             try:
                 conn.execute(
                     "INSERT INTO users (name, email, password, role, active, mentor_id) "
                     "VALUES (?, ?, ?, ?, ?, ?)",
                     (name, email, password, role, active, mentor_id),
                 )
+                if role == "student":
+                    new_user = conn.execute(
+                        "SELECT id FROM users WHERE lower(email) = ? AND role = 'student'",
+                        (email,),
+                    ).fetchone()
+                    if new_user:
+                        conn.execute(
+                            "INSERT INTO students (user_id, name, email, department, year) "
+                            "VALUES (?, ?, ?, ?, ?)",
+                            (new_user["id"], name, email, department, year),
+                        )
                 conn.commit()
                 conn.close()
-                app_db.publish_realtime("staff", "user_registered", f"New {role} registered: {name}")
+                mentor_label = valid_mentor_ids.get(mentor_id, "")
+                rt_msg = (
+                    f"New student registered: {name}" + (f" (Mentor: {mentor_label})" if mentor_label else "")
+                    if role == "student"
+                    else f"New staff registered: {name}"
+                )
+                app_db.publish_realtime("staff", "user_registered", rt_msg)
                 if role == "staff":
                     return redirect("/staff-login")
                 return redirect("/student-login?registered=1")
             except app_db.IntegrityError:
                 error = "This email is already registered"
         conn.close()
-        return render_template("register.html", mentors=mentors, error=error)
+        return render_template("register.html", mentors=mentors, error=error, form_data=form_data)
     conn.close()
-    return render_template("register.html", mentors=mentors)
+    return render_template("register.html", mentors=mentors, form_data={})
 
 
 @app.route("/staff-dashboard")
 def staff_dashboard():
     if not staff_required():
         return redirect("/staff-login")
+    _clear_staff_preview()
     q = request.args.get("q", "").strip()
     conn = get_db()
 
@@ -384,6 +451,20 @@ def edit_student(user_id):
         initials="".join(w[0] for w in student["name"].split()[:2]).upper() or "?",
         staff_view=True,
     )
+ALLOWED_PREVIEW_TARGETS = (
+    "/student-home",
+    "/student-dashboard",
+    "/attendance",
+    "/marks",
+    "/certificates",
+    "/fees_feedback",
+    "/leave",
+    "/exam_schedule",
+    "/exam_schedule#hall",
+    "/events",
+)
+
+
 @app.route("/view-student/<int:user_id>")
 def view_student(user_id):
     if not staff_required():
@@ -393,7 +474,20 @@ def view_student(user_id):
     conn.close()
     if student is None:
         abort(404)
-    return render_profile(student, staff_view=True)
+    session["view_student_id"] = user_id
+    session["view_student_name"] = student["name"]
+    nxt = request.args.get("next", "/student-dashboard").strip()
+    if nxt not in ALLOWED_PREVIEW_TARGETS:
+        nxt = "/student-dashboard"
+    return redirect(nxt)
+
+
+@app.route("/exit-student-view")
+def exit_student_view():
+    if not staff_required():
+        return redirect("/staff-login")
+    _clear_staff_preview()
+    return redirect("/staff-dashboard")
 
 
 @app.route("/toggle-student/<int:user_id>", methods=["POST"])
@@ -430,15 +524,22 @@ def delete_student(user_id):
 
 @app.route("/student-dashboard")
 def student_dashboard():
-    if session.get("role") != "student":
-        return redirect("/student-login")
-    conn = get_db()
-    me = get_profile(conn, session["user_id"])
-    conn.close()
-    if me is None or me["active"] == 0:
-        session.clear()
-        return redirect("/student-login")
-    return render_profile(me, staff_view=False)
+    if session.get("role") == "student":
+        conn = get_db()
+        me = get_profile(conn, session["user_id"])
+        conn.close()
+        if me is None or me["active"] == 0:
+            session.clear()
+            return redirect("/student-login")
+        return render_profile(me, staff_view=False)
+    if app_db.is_staff_preview():
+        conn = get_db()
+        student = _get_preview_student(conn)
+        conn.close()
+        if student is None:
+            return redirect("/staff-dashboard")
+        return render_profile(student, staff_view=False)
+    return redirect("/student-login")
 
 
 @app.route("/edit-profile", methods=["GET", "POST"])
@@ -501,11 +602,15 @@ def get_exam_student_context(conn, user_id):
         details = conn.execute(
             "SELECT * FROM details WHERE lower(email) = ?", (email,)
         ).fetchone()
-    reg_no = (
+    ht = conn.execute(
+        "SELECT * FROM hall_tickets WHERE user_id = ?", (user_id,)
+    ).fetchone()
+    default_reg_no = (
         (details["reg_no"] if details and details["reg_no"] else None)
         or (details["college_id"] if details and details["college_id"] else None)
         or f"STU-{user_id}"
     )
+    reg_no = (ht["reg_no"].strip() if ht and ht["reg_no"] else "") or default_reg_no
     name = (profile["name"] if profile else None) or session.get("name") or "Student"
     dept = (
         (profile["department"] if profile and profile["department"] else None)
@@ -513,6 +618,12 @@ def get_exam_student_context(conn, user_id):
         or "Not set"
     )
     year = (profile["year"] if profile and profile["year"] else None) or "Not set"
+    college_name = (ht["college_name"].strip() if ht and ht["college_name"] else "") or "YOUR COLLEGE NAME"
+    exam_title = (ht["exam_title"].strip() if ht and ht["exam_title"] else "") or "Semester Examination"
+    hall = (ht["hall"].strip() if ht and ht["hall"] else "") or "To be assigned"
+    seat = (ht["seat"].strip() if ht and ht["seat"] else "") or reg_no
+    raw_instr = (ht["instructions"].strip() if ht and ht["instructions"] else "")
+    instructions = [line.strip() for line in raw_instr.splitlines() if line.strip()] or DEFAULT_HALL_INSTRUCTIONS
     photo_url = (
         url_for("edutrack_home.photo", cid=details["college_id"])
         if details and details["college_id"] and details["photo"]
@@ -523,19 +634,22 @@ def get_exam_student_context(conn, user_id):
         "reg_no": reg_no,
         "dept": dept,
         "year": year,
-        "exam": "Semester Examination",
-        "hall": "To be assigned",
-        "seat": reg_no,
+        "college_name": college_name,
+        "exam": exam_title,
+        "hall": hall,
+        "seat": seat,
+        "instructions": instructions,
         "photo_url": photo_url,
     }
 
 
 @app.route('/exam_schedule')
 def exam_schedule():
-    if session.get("role") != "student":
-        return redirect("/student-login")
-    uid = session["user_id"]
     conn = exam_db()
+    uid = _active_student_id(conn)
+    if not uid:
+        conn.close()
+        return redirect("/staff-dashboard" if staff_required() else "/student-login")
     student = get_exam_student_context(conn, uid)
     rows = conn.execute("SELECT * FROM exams ORDER BY exam_date").fetchall()
     req = conn.execute(
@@ -562,11 +676,14 @@ def exam_schedule():
     ht_reason = req["reason"] if req else ""
     return render_template('exam_schedule.html', student=student,
                            upcoming=upcoming, past=past,
-                           ht_status=ht_status, ht_reason=ht_reason)
+                           ht_status=ht_status, ht_reason=ht_reason,
+                           staff_preview=app_db.is_staff_preview())
 
 
 @app.route('/hall_ticket/request', methods=['POST'])
 def request_hall_ticket():
+    if app_db.is_staff_preview():
+        return redirect('/exam_schedule#hall')
     if session.get("role") != "student":
         return redirect("/student-login")
     uid = session["user_id"]
@@ -596,15 +713,56 @@ def request_hall_ticket():
     return redirect('/exam_schedule#hall')
 
 
+def _staff_exams_redirect():
+    sid = request.args.get("student_id", "").strip()
+    if sid.isdigit():
+        return redirect(f"/staff_exams?student_id={sid}")
+    return redirect("/staff_exams")
+
+
 @app.route('/staff_exams')
 def staff_exams():
     if not staff_required():
         return redirect('/staff-login')
+    raw_sid = request.args.get("student_id", "").strip()
+    selected_student_id = int(raw_sid) if raw_sid.isdigit() else None
     conn = exam_db()
+    back_url = "/staff-dashboard"
+    if selected_student_id is not None and get_my_student(conn, selected_student_id) is not None:
+        back_url = f"/edit-student/{selected_student_id}"
+    else:
+        selected_student_id = None
     exams = conn.execute("SELECT * FROM exams ORDER BY exam_date").fetchall()
     hall_reqs = conn.execute("SELECT * FROM hall_requests ORDER BY id DESC").fetchall()
+    mentee_rows = conn.execute(
+        PROFILE_SQL + " WHERE u.role = 'student' AND u.mentor_id = ? ORDER BY u.name",
+        (session["user_id"],),
+    ).fetchall()
+    mentees = []
+    for m in mentee_rows:
+        ctx = get_exam_student_context(conn, m["id"])
+        req = conn.execute(
+            "SELECT status FROM hall_requests WHERE user_id = ? OR reg_no = ? ORDER BY id DESC LIMIT 1",
+            (m["id"], ctx["reg_no"]),
+        ).fetchone()
+        mentees.append({
+            "id": m["id"],
+            "name": m["name"],
+            "email": m["email"],
+            "reg_no": ctx["reg_no"],
+            "hall": ctx["hall"],
+            "seat": ctx["seat"],
+            "ht_status": req["status"] if req else "None",
+        })
     conn.close()
-    return render_template('staff_exams.html', exams=exams, hall_reqs=hall_reqs)
+    return render_template(
+        'staff_exams.html',
+        exams=exams,
+        hall_reqs=hall_reqs,
+        mentees=mentees,
+        selected_student_id=selected_student_id,
+        back_url=back_url,
+    )
 
 
 @app.route('/staff_exams/add', methods=['POST'])
@@ -619,8 +777,26 @@ def add_exam():
     )
     conn.commit()
     conn.close()
+    flash("Exam added successfully.", "success")
     app_db.publish_realtime("global", "exam_added", f"Exam scheduled: {f['subject'].strip()}")
-    return redirect('/staff_exams')
+    return _staff_exams_redirect()
+
+
+@app.route('/staff_exams/edit/<int:exam_id>', methods=['POST'])
+def edit_exam(exam_id):
+    if not staff_required():
+        return redirect('/staff-login')
+    f = request.form
+    conn = exam_db()
+    conn.execute(
+        "UPDATE exams SET code=?, subject=?, exam_date=?, session=?, time=? WHERE id=?",
+        (f['code'].strip(), f['subject'].strip(), f['exam_date'], f['session'], f['time'].strip(), exam_id),
+    )
+    conn.commit()
+    conn.close()
+    flash("Exam updated successfully.", "success")
+    app_db.publish_realtime("global", "exam_updated", f"Exam updated: {f['subject'].strip()}")
+    return _staff_exams_redirect()
 
 
 @app.route('/staff_exams/delete/<int:exam_id>', methods=['POST'])
@@ -631,8 +807,9 @@ def delete_exam(exam_id):
     conn.execute("DELETE FROM exams WHERE id=?", (exam_id,))
     conn.commit()
     conn.close()
+    flash("Exam deleted.", "success")
     app_db.publish_realtime("global", "exam_deleted", "Exam schedule updated")
-    return redirect('/staff_exams')
+    return _staff_exams_redirect()
 
 
 @app.route('/staff_exams/hall/<int:req_id>/<action>', methods=['POST'])
@@ -654,7 +831,101 @@ def hall_action(req_id, action):
         f"Hall ticket {action}d",
         student_id=row["user_id"] if row and row["user_id"] else None,
     )
-    return redirect('/staff_exams')
+    return _staff_exams_redirect()
+
+
+@app.route('/staff-hall-ticket/<int:user_id>', methods=['GET', 'POST'])
+def staff_hall_ticket(user_id):
+    if not staff_required():
+        return redirect('/staff-login')
+    conn = exam_db()
+    student = get_my_student(conn, user_id)
+    if student is None:
+        conn.close()
+        abort(404)
+
+    if request.method == 'POST':
+        f = request.form
+        college_name = f.get('college_name', '').strip()[:150]
+        exam_title = f.get('exam_title', '').strip()[:150]
+        reg_no = f.get('reg_no', '').strip()[:60]
+        hall = f.get('hall', '').strip()[:100]
+        seat = f.get('seat', '').strip()[:60]
+        instructions = f.get('instructions', '').strip()[:1500]
+        ht_status = f.get('ht_status', 'None')
+        if ht_status not in ('None', 'Pending', 'Approved', 'Rejected'):
+            ht_status = 'None'
+        ht_reason = f.get('ht_reason', '').strip()[:250] if ht_status == 'Rejected' else ''
+        now_str = datetime.now().strftime("%d-%m-%Y %H:%M")
+
+        with conn:
+            conn.execute(
+                "INSERT INTO hall_tickets (user_id, college_name, exam_title, reg_no, hall, seat, instructions, updated_at) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?) "
+                "ON CONFLICT (user_id) DO UPDATE SET "
+                "college_name=EXCLUDED.college_name, exam_title=EXCLUDED.exam_title, "
+                "reg_no=EXCLUDED.reg_no, hall=EXCLUDED.hall, seat=EXCLUDED.seat, "
+                "instructions=EXCLUDED.instructions, updated_at=EXCLUDED.updated_at",
+                (user_id, college_name, exam_title, reg_no, hall, seat, instructions, now_str),
+            )
+            eff_reg = reg_no or get_exam_student_context(conn, user_id)["reg_no"]
+            existing_req = conn.execute(
+                "SELECT id FROM hall_requests WHERE user_id = ? ORDER BY id DESC LIMIT 1",
+                (user_id,),
+            ).fetchone()
+            if ht_status == 'None':
+                if existing_req:
+                    conn.execute("DELETE FROM hall_requests WHERE user_id = ?", (user_id,))
+            elif existing_req:
+                conn.execute(
+                    "UPDATE hall_requests SET reg_no=?, student_name=?, status=?, reason=? WHERE id=?",
+                    (eff_reg, student["name"], ht_status, ht_reason, existing_req["id"]),
+                )
+            else:
+                conn.execute(
+                    "INSERT INTO hall_requests (user_id, reg_no, student_name, status, reason, requested_at) "
+                    "VALUES (?, ?, ?, ?, ?, ?)",
+                    (user_id, eff_reg, student["name"], ht_status, ht_reason, now_str),
+                )
+        conn.close()
+        app_db.publish_realtime(
+            "staff",
+            "hall_ticket_updated",
+            f"Hall ticket updated for {student['name']}",
+            student_id=user_id,
+        )
+        return redirect(f"/staff-hall-ticket/{user_id}?saved=1")
+
+    ht_row = conn.execute("SELECT * FROM hall_tickets WHERE user_id = ?", (user_id,)).fetchone()
+    ht_view = get_exam_student_context(conn, user_id)
+    req = conn.execute(
+        "SELECT * FROM hall_requests WHERE user_id = ? OR reg_no = ? ORDER BY id DESC LIMIT 1",
+        (user_id, ht_view["reg_no"]),
+    ).fetchone()
+    today_iso = date.today().isoformat()
+    upcoming = conn.execute(
+        "SELECT * FROM exams WHERE exam_date >= ? ORDER BY exam_date", (today_iso,)
+    ).fetchall()
+    conn.close()
+
+    ht_form = {
+        "college_name": ht_row["college_name"] if ht_row else "",
+        "exam_title": ht_row["exam_title"] if ht_row else "",
+        "reg_no": ht_row["reg_no"] if ht_row and ht_row["reg_no"] else ht_view["reg_no"],
+        "hall": ht_row["hall"] if ht_row else "",
+        "seat": ht_row["seat"] if ht_row else "",
+        "instructions": ht_row["instructions"] if ht_row else "",
+    }
+    return render_template(
+        "staff_hall_ticket.html",
+        student=student,
+        ht=ht_form,
+        ht_view=ht_view,
+        ht_status=req["status"] if req else "None",
+        ht_reason=req["reason"] if req else "",
+        upcoming=upcoming,
+        saved=request.args.get("saved"),
+    )
 import re
 
 NAV_ITEMS = [
@@ -714,36 +985,71 @@ def unify_sidebar(resp):
     except Exception:
         pass
     return resp
+STUDENT_PORTAL_PATHS = (
+    "/student-home",
+    "/student-dashboard",
+    "/attendance",
+    "/marks",
+    "/certificates",
+    "/fees_feedback",
+    "/leave",
+    "/exam_schedule",
+    "/events",
+)
+
+
 @app.after_request
-def add_back_button(response):
-    pages = ('/edit-student/', '/view-student/')
-    if (request.path.startswith(pages)
-            and response.status_code == 200
-            and response.mimetype == 'text/html'):
-        button = (
-            '<a href="/staff-dashboard" style="display:inline-block;'
-            'margin:12px;padding:8px 14px;border:1px solid #534ab7;'
-            'border-radius:10px;color:#534ab7;background:#fff;'
-            'text-decoration:none;">⬅ Back</a>'
+def add_staff_preview_banner(response):
+    """Show a clean slim bar when staff is viewing a mentee's full Student Login portal."""
+    if (
+        app_db.is_staff_preview()
+        and response.status_code == 200
+        and response.mimetype == 'text/html'
+        and not response.direct_passthrough
+        and request.headers.get("X-Requested-With") != "edutrack-live"
+        and request.path in STUDENT_PORTAL_PATHS
+    ):
+        vid = session.get("view_student_id")
+        vname = _html.escape(session.get("view_student_name") or "Student")
+        banner = (
+            '<style>body{padding-bottom:48px !important}#edutrack-live-pill{bottom:54px !important}</style>'
+            '<div id="staff-preview-bar" style="position:fixed;bottom:0;left:0;right:0;z-index:9998;'
+            'background:#fbc531;color:#1f2937;padding:8px 18px;font:600 13px/1.3 system-ui,-apple-system,sans-serif;'
+            'display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;'
+            'box-shadow:0 -2px 8px rgba(0,0,0,.16)">'
+            f'<span>&#128065; Viewing as Student: <b>{vname}</b> (Read-only preview &mdash; exact Student Login view)</span>'
+            '<span style="display:flex;gap:8px;align-items:center">'
+            f'<a href="/edit-student/{vid}" style="background:#1a1f6b;color:#fff;padding:5px 12px;border-radius:6px;text-decoration:none;font-size:12px">Edit Student</a>'
+            '<a href="/exit-student-view" style="background:#fff;color:#1f2937;border:1px solid #9ca3af;padding:5px 12px;border-radius:6px;text-decoration:none;font-size:12px">&larr; Back to Staff Dashboard</a>'
+            '</span></div>'
         )
         html = response.get_data(as_text=True)
-        html = html.replace('</body>', button + '</body>', 1)
-        response.set_data(html)
+        if 'id="staff-preview-bar"' not in html:
+            if '</body>' in html:
+                html = html.replace('</body>', banner + '</body>', 1)
+            else:
+                html = html + banner
+            response.set_data(html)
     return response
 import sidebar_fix
 sidebar_fix.setup(app)
 
 @app.route('/fees_feedback', methods=['GET', 'POST'])
 def fees_feedback():
-    if session.get("role") != "student":
-        return redirect("/student-login")
-    uid = session["user_id"]
+    conn = get_db()
+    uid = _active_student_id(conn)
+    if not uid:
+        conn.close()
+        return redirect("/staff-dashboard" if staff_required() else "/student-login")
     tab = request.args.get('tab', 'summary')
     if tab not in ('summary', 'history', 'feedback'):
         tab = 'summary'
 
-    conn = get_db()
     if request.method == 'POST':
+        if app_db.is_staff_preview():
+            conn.close()
+            flash("Read-only preview mode. Use Staff Edit -> Fees to modify fees.", "error")
+            return redirect(url_for('fees_feedback', tab=tab))
         action = request.form.get('action')
 
         if action == 'pay':
