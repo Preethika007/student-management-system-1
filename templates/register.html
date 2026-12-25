@@ -16,8 +16,6 @@
 <body>
     {% set fd = form_data if form_data is defined and form_data else {} %}
     {% set selected_role = fd.get('role', 'student') %}
-    {% set selected_mentor = fd.get('mentor_id', '') | string %}
-    {% set selected_year = fd.get('year', '') %}
     <div class="d-flex align-items-center justify-content-center min-vh-100 p-3">
         <main class="p-4 bg-white rounded shadow-lg" style="width:100%; max-width:440px;">
             <h2 class="text-center mb-1">Register</h2>
@@ -62,44 +60,6 @@
                     </select>
                 </div>
 
-                <div id="studentBox">
-                    <div class="mb-3">
-                        <label for="mentor_id" class="form-label small fw-semibold mb-1">Select your Mentor (Staff)</label>
-                        {% if mentors %}
-                        <select name="mentor_id" id="mentor_id" class="form-select">
-                            <option value="">-- Choose your mentor --</option>
-                            {% for m in mentors %}
-                            <option value="{{ m['id'] }}" {% if selected_mentor == (m['id'] | string) %}selected{% endif %}>
-                                {{ m['name'] }}{% if m['email'] is defined and m['email'] %} ({{ m['email'] }}){% endif %}
-                            </option>
-                            {% endfor %}
-                        </select>
-                        <div class="form-text">You will be added directly to this mentor's mentees list for activation.</div>
-                        {% else %}
-                        <div class="alert alert-warning py-2 small mb-0">
-                            No mentors registered yet. You can register now and a mentor will assign you later.
-                        </div>
-                        {% endif %}
-                    </div>
-
-                    <div class="row g-2 mb-3">
-                        <div class="col-7">
-                            <label for="department" class="form-label small fw-semibold mb-1">Department</label>
-                            <input type="text" id="department" name="department" class="form-control"
-                                   placeholder="e.g. CSE, IT, ECE" value="{{ fd.get('department', '') }}">
-                        </div>
-                        <div class="col-5">
-                            <label for="year" class="form-label small fw-semibold mb-1">Year</label>
-                            <select name="year" id="year" class="form-select">
-                                <option value="">Select</option>
-                                {% for v, n in [('I','Year 1'),('II','Year 2'),('III','Year 3'),('IV','Year 4')] %}
-                                <option value="{{ v }}" {% if selected_year == v %}selected{% endif %}>{{ n }}</option>
-                                {% endfor %}
-                            </select>
-                        </div>
-                    </div>
-                </div>
-
                 <div id="staffBox" class="mb-3" style="display:none;">
                     <label for="staff_code" class="form-label small fw-semibold mb-1">Staff code</label>
                     <input type="text" id="staff_code" name="staff_code" class="form-control"
@@ -121,15 +81,11 @@
     <script>
         var roleEl = document.getElementById("role");
         var staffBox = document.getElementById("staffBox");
-        var studentBox = document.getElementById("studentBox");
-        var mentorEl = document.getElementById("mentor_id");
         var staffCodeEl = document.getElementById("staff_code");
 
         function toggleBoxes() {
             var isStaff = roleEl.value === "staff";
             if (staffBox) staffBox.style.display = isStaff ? "block" : "none";
-            if (studentBox) studentBox.style.display = isStaff ? "none" : "block";
-            if (mentorEl) mentorEl.required = !isStaff;
             if (staffCodeEl) staffCodeEl.required = isStaff;
         }
         roleEl.addEventListener("change", toggleBoxes);

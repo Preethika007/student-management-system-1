@@ -289,9 +289,7 @@ def register():
             active, mentor_id = 1, None
         else:
             role, active = "student", 0
-            if mentors and mentor_id not in valid_mentor_ids:
-                error = "Please select your mentor from the list"
-            elif mentor_id not in valid_mentor_ids:
+            if mentor_id not in valid_mentor_ids:
                 mentor_id = None
 
         if error is None:
