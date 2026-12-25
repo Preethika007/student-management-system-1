@@ -263,7 +263,7 @@ def do_login(role, template, dashboard):
     error = None
     info = None
     if request.args.get("registered"):
-        info = "Registration successful. Please wait for your mentor to activate your account."
+        info = "Registration successful! You can log in now."
     if request.method == "POST":
         email = clean_email(request.form.get("email"))
         password = request.form.get("password", "")
@@ -370,7 +370,7 @@ def register():
                 error = "Wrong staff code"
             active, mentor_id = 1, None
         else:
-            role, active = "student", 0
+            role, active = "student", 1
             if mentor_id not in valid_mentor_ids:
                 mentor_id = None
 
