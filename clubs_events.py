@@ -162,7 +162,7 @@ def events_page():
     return layout("Events & Clubs", f'<div class="card"><div class="pills">{tabs}</div></div>{banner}{inner}')
 
 
-YEARS = ["1st year", "2nd year", "3rd year", "4th year"]
+YEARS = ["1st year", "2nd year", "3rd year", "4th year", "5th year"]
 SQL_REG = (
     "INSERT INTO event_reg(event_id,student,created,name,regno,dept,year,phone,email,extra) "
     "VALUES(?,?,?,?,?,?,?,?,?,?) "

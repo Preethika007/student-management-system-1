@@ -43,7 +43,7 @@
         <h4 class="mb-0">{{ student['name'] }}</h4>
         <div class="text-muted">{{ student['email'] }}</div>
         <span class="chip" style="background:#c9efe2;color:#0b5a45">{{ profile['department'] }}</span>
-        <span class="chip" style="background:#fbd98b;color:#7a4b00">Year {{ ['I','II','III','IV'][profile['year']-1] }}</span>
+        <span class="chip" style="background:#fbd98b;color:#7a4b00">Year {{ ['I','II','III','IV','V'][profile['year']-1] }}</span>
         <span class="chip" style="background:#e3f4d9;color:#2f6a12">Active</span>
       </div>
     </div>
@@ -83,12 +83,12 @@
   <div class="box">
     <h5 class="mb-3">Your journey</h5>
     <div class="journey">
-      {% for i in range(1, 5) %}
+      {% for i in range(1, 6) %}
         <div class="step {{ 'done' if i < profile['year'] else ('now' if i == profile['year'] else '') }}">
-          <div class="dot"></div>Year {{ ['I','II','III','IV'][i-1] }}
+          <div class="dot"></div>Year {{ ['I','II','III','IV','V'][i-1] }}
           {% if i == profile['year'] %}<div class="small" style="color:#534ab7">you are here</div>{% endif %}
         </div>
-        {% if i < 4 %}<div class="line {{ 'done' if i < profile['year'] else '' }}"></div>{% endif %}
+        {% if i < 5 %}<div class="line {{ 'done' if i < profile['year'] else '' }}"></div>{% endif %}
       {% endfor %}
     </div>
   </div>

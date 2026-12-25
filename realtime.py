@@ -156,7 +156,7 @@ LIVE_WIDGET = """
       }).join('');
     }
     var steps = document.querySelectorAll('.journey .step');
-    if (steps.length === 4 && d.year_now != null) {
+    if (steps.length >= 4 && d.year_now != null) {
       steps.forEach(function(step, idx){
         var y = idx + 1;
         step.className = 'step' + (y < d.year_now ? ' done' : (y === d.year_now ? ' now' : ''));
@@ -265,7 +265,7 @@ def _build_rings(p):
 
 def _year_number(text):
     text = (text or "").strip().upper()
-    table = {"I": 1, "1": 1, "II": 2, "2": 2, "III": 3, "3": 3, "IV": 4, "4": 4}
+    table = {"I": 1, "1": 1, "II": 2, "2": 2, "III": 3, "3": 3, "IV": 4, "4": 4, "V": 5, "5": 5}
     return table.get(text, 0)
 
 

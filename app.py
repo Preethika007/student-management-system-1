@@ -64,10 +64,10 @@ def clean_email(text):
 
 
 def clean_year(text):
-    """Save the year the same way every time: I, II, III or IV."""
+    """Save the year the same way every time: I, II, III, IV or V."""
     text = (text or "").strip().upper()
-    table = {"1": "I", "2": "II", "3": "III", "4": "IV",
-             "I": "I", "II": "II", "III": "III", "IV": "IV"}
+    table = {"1": "I", "2": "II", "3": "III", "4": "IV", "5": "V",
+             "I": "I", "II": "II", "III": "III", "IV": "IV", "V": "V"}
     return table.get(text, text)
 
 
@@ -113,7 +113,7 @@ def ensure_student_row(conn, user_id):
 
 def year_number(text):
     text = (text or "").strip().upper()
-    table = {"I": 1, "1": 1, "II": 2, "2": 2, "III": 3, "3": 3, "IV": 4, "4": 4}
+    table = {"I": 1, "1": 1, "II": 2, "2": 2, "III": 3, "3": 3, "IV": 4, "4": 4, "V": 5, "5": 5}
     return table.get(text, 0)
 
 

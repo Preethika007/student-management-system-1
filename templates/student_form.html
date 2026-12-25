@@ -84,7 +84,7 @@ input:focus,select:focus{outline:2px solid #243a8f33;border-color:#243a8f}
       {% set yr = (s.year or '')|string|upper %}
       <select name="year">
         <option value="">Select</option>
-        {% for v, n in [('I','1'),('II','2'),('III','3'),('IV','4')] %}
+        {% for v, n in [('I','1'),('II','2'),('III','3'),('IV','4'),('V','5')] %}
         <option value="{{ v }}" {{ 'selected' if yr == v or yr == n }}>Year {{ n }}</option>
         {% endfor %}
       </select>
