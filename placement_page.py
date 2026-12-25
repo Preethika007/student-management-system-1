@@ -82,11 +82,13 @@ PLACEMENT_HTML = """<!DOCTYPE html>
   .opt:disabled { color: #111827; cursor: default; }
   .opt.correct { background: #dcfce7; border-color: #16a34a; font-weight: 600; }
   .opt.wrong { background: #fee2e2; border-color: #dc2626; }
-  .steps { display: none; background: #f1f5f9; border-radius: 8px; padding: 10px 14px; margin-top: 10px; font-size: 13px; }
+  .steps { display: none; background: #f1f5f9; border: 1px solid #cbd5e1; border-radius: 8px; padding: 10px 14px; margin-top: 10px; font-size: 13px; }
   .steps.show { display: block; }
+  .steps .ans-line { background: #dcfce7; color: #166534; padding: 6px 10px; border-radius: 6px; font-weight: 700; margin-bottom: 8px; }
   .steps ol { margin: 6px 0 0 18px; padding: 0; }
   .steps li { margin: 3px 0; }
-  .link { background: none; border: none; color: #2563eb; cursor: pointer; margin-top: 10px; padding: 0; font-size: 13px; font-weight: 600; }
+  .link { display: inline-block; background: #eef2ff; border: 1px solid #c7d2fe; border-radius: 8px; color: #1e3a8a; cursor: pointer; margin-top: 10px; padding: 6px 12px; font-size: 13px; font-weight: 700; }
+  .link:hover { background: #e0e7ff; }
   .preview-note { background: #fff7da; border: 1px solid #fbc531; border-radius: 8px; padding: 8px 12px; font-size: 13px; margin-bottom: 12px; color: #78350f; }
 </style>
 </head>
@@ -158,8 +160,9 @@ PLACEMENT_HTML = """<!DOCTYPE html>
                     data-correct="{{ '1' if is_corr else '0' }}"
                     {% if st or staff_preview %}disabled{% endif %}>{{ o }}</button>
           {% endfor %}
-          <button class="link" type="button">{{ 'Hide steps' if st else 'Show steps' }}</button>
-          <div class="steps{{ ' show' if st else '' }}">
+          <button class="link" type="button">Show Answer &amp; Steps</button>
+          <div class="steps">
+            <div class="ans-line">Answer: {{ item.options[item.ans] }}</div>
             <b>Step by step:</b>
             <ol>{% for s in item.steps %}<li>{{ s }}</li>{% endfor %}</ol>
           </div>
@@ -276,14 +279,13 @@ cards().forEach(function (card) {
         bdg.textContent = isOk ? 'Correct' : 'Attempted';
         meta.appendChild(bdg);
       }
-      steps.classList.add('show');
-      link.textContent = 'Hide steps';
+      // Keep Answer & Steps hidden until user taps "Show Answer & Steps"
       saveAnswer(card, parseInt(btn.dataset.i, 10));
     });
   });
   link.addEventListener('click', function () {
     var open = steps.classList.toggle('show');
-    link.textContent = open ? 'Hide steps' : 'Show steps';
+    link.textContent = open ? 'Hide Answer & Steps' : 'Show Answer & Steps';
   });
 });
 
