@@ -1263,7 +1263,7 @@ def teacher_feedback_page():
         return redirect('/teacher-feedback')
 
     raw_staff = conn.execute(
-        "SELECT id, name FROM users WHERE role = 'staff' ORDER BY name"
+        "SELECT id, name, email FROM users WHERE role = 'staff' ORDER BY name"
     ).fetchall()
     # Put student's own mentor at the top
     staff_list = sorted(
@@ -1273,13 +1273,19 @@ def teacher_feedback_page():
     done_rows = conn.execute(
         "SELECT staff_id, teacher_id FROM teacher_feedback WHERE student_id = ?", (uid,)
     ).fetchall()
-    done = {int(r["staff_id"] if r["staff_id"] is not None else r["teacher_id"]) for r in done_rows}
+    staff_ids = {s["id"] for s in staff_list}
+    done = {
+        int(r["staff_id"] if r["staff_id"] is not None else r["teacher_id"])
+        for r in done_rows
+    } & staff_ids
     conn.close()
     return render_template(
         "teacher_feedback.html",
         staff_list=staff_list,
         mentor_id=mentor_id,
         done=done,
+        total_staff=len(staff_list),
+        done_count=len(done),
         staff_preview=app_db.is_staff_preview(),
     )
 
