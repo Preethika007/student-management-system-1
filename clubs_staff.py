@@ -4,7 +4,7 @@ Staff page : /staff-events  (add events and clubs, see who registered, track a s
 It is connected automatically by clubs_events.py, nothing else to do.
 """
 from datetime import date
-from flask import request, redirect
+from flask import request, redirect, session
 
 import db as app_db
 import leaves
@@ -42,21 +42,44 @@ def student_activity(con, who):
     return (f'<h3>{esc(who)}</h3><b>Clubs</b>{t2}<div style="height:12px"></div><b>Events</b>{t1}')
 
 
+def _events_back_url(con):
+    raw_sid = request.values.get("student_id", "").strip()
+    if raw_sid.isdigit():
+        ok_mentee = con.execute(
+            "SELECT 1 FROM users WHERE id = ? AND role = 'student' AND mentor_id = ?",
+            (int(raw_sid), session.get("user_id")),
+        ).fetchone()
+        if ok_mentee:
+            return f"/edit-student/{raw_sid}", raw_sid
+    return "/staff-dashboard", ""
+
+
+def _events_redir(msg):
+    sid = request.values.get("student_id", "").strip()
+    qs = f"msg={msg}"
+    if sid.isdigit():
+        qs += f"&student_id={sid}"
+    return redirect(f"/staff-events?{qs}")
+
+
 # ---------------- STAFF PAGE ----------------
 def staff_events():
     if not is_staff():
         return 'Please <a href="/staff-login">login as staff</a> first'
     msg = request.args.get("msg", "")
     con = db()
+    back_url, sid_param = _events_back_url(con)
+    sid_qs = f"?student_id={sid_param}" if sid_param else ""
+    sid_hidden = f'<input type="hidden" name="student_id" value="{esc(sid_param)}">' if sid_param else ""
     clubs = con.execute("SELECT id,name,coordinator FROM clubs ORDER BY name").fetchall()
     club_opts = '<option value="">No club</option>' + "".join(f'<option value="{c[0]}">{esc(c[1])}</option>' for c in clubs)
 
-    club_form = ('<b>Add Club</b><form class="frm" method="post" action="/staff-events/add-club" style="margin-top:10px">'
+    club_form = (f'<b>Add Club</b><form class="frm" method="post" action="/staff-events/add-club{sid_qs}" style="margin-top:10px">'
                  '<div><label>Club name</label><input name="name" maxlength="80" required></div>'
                  '<div><label>Coordinator</label><input name="coordinator" maxlength="80"></div>'
                  '<div style="grid-column:1/-1"><label>Description</label><textarea name="descr" maxlength="250"></textarea></div>'
                  '<div><button class="btn">Add club</button></div></form>')
-    event_form = (f'<b>Add Event</b><form class="frm" method="post" action="/staff-events/add-event" style="margin-top:10px">'
+    event_form = (f'<b>Add Event</b><form class="frm" method="post" action="/staff-events/add-event{sid_qs}" style="margin-top:10px">'
                   f'<div><label>Title</label><input name="title" maxlength="100" required></div>'
                   f'<div><label>Club</label><select name="club_id">{club_opts}</select></div>'
                   f'<div><label>Event date</label><input type="date" name="day" required></div>'
@@ -74,7 +97,7 @@ def staff_events():
         lst = "".join(reg_line(r) for r in regs) or "<div>No one yet</div>"
         tr += (f'<tr><td>{esc(title)}<small class="note">{esc(club or "")}</small></td><td>{nice(day)} {esc(tm or "")}</td>'
                f'<td>{esc(venue or "-")}</td><td><details><summary>{len(regs)} registered</summary>{lst}</details></td>'
-               f'<td>{post_btn(f"/staff-events/delete-event/{eid}", "Delete", "btn red", "Delete this event?")}</td></tr>')
+               f'<td>{post_btn(f"/staff-events/delete-event/{eid}{sid_qs}", "Delete", "btn red", "Delete this event?")}</td></tr>')
     ev_table = (f'<table><tr><th>Event</th><th>Date</th><th>Venue</th><th>Registrations</th><th></th></tr>{tr}</table>'
                 if tr else "<p>No events yet.</p>")
 
@@ -84,7 +107,7 @@ def staff_events():
         lst = "".join(f"<div>{esc(s)}</div>" for s in mem) or "<div>No members yet</div>"
         tr += (f'<tr><td>{esc(name)}</td><td>{esc(coord or "-")}</td>'
                f'<td><details><summary>{len(mem)} members</summary>{lst}</details></td>'
-               f'<td>{post_btn(f"/staff-events/delete-club/{cid}", "Delete", "btn red", "Delete this club?")}</td></tr>')
+               f'<td>{post_btn(f"/staff-events/delete-club/{cid}{sid_qs}", "Delete", "btn red", "Delete this club?")}</td></tr>')
     cl_table = (f'<table><tr><th>Club</th><th>Coordinator</th><th>Members</th><th></th></tr>{tr}</table>'
                 if tr else "<p>No clubs yet.</p>")
     people = sorted({r[0] for r in con.execute("SELECT student FROM event_reg UNION SELECT student FROM club_members")})
@@ -98,6 +121,7 @@ def staff_events():
         for p in people
     )
     track = ('<b>Track a student</b><form method="get" action="/staff-events" class="row" style="margin-top:10px">'
+             f'{sid_hidden}'
              f'<select name="student" style="height:40px;border:1px solid #b8bfd0;border-radius:8px;padding:0 10px">{opts}</select>'
              '<button class="btn">View</button></form>')
     if sel:
@@ -106,7 +130,7 @@ def staff_events():
     banner = f'<div class="msg">{esc(msg)}</div>' if msg else ""
     html = (f'{banner}<div class="card">{track}</div><div class="card">{event_form}</div><div class="card"><b>All events</b>{ev_table}</div>'
             f'<div class="card">{club_form}</div><div class="card"><b>All clubs</b>{cl_table}</div>')
-    return leaves.staff_layout("Events & Clubs (Staff)", html).replace(leaves.CSS, CSS, 1)
+    return leaves.staff_layout("Events & Clubs (Staff)", html, back=back_url).replace(leaves.CSS, CSS, 1)
 
 
 def add_club():
@@ -114,14 +138,14 @@ def add_club():
         return redirect("/staff-login")
     name = request.form.get("name", "").strip()[:80]
     if not name:
-        return redirect("/staff-events?msg=Please enter the club name")
+        return _events_redir("Please enter the club name")
     con = db()
     with con:
         con.execute("INSERT INTO clubs(name,descr,coordinator) VALUES(?,?,?)",
                     (name, request.form.get("descr", "").strip()[:250], request.form.get("coordinator", "").strip()[:80]))
     con.close()
     app_db.publish_realtime("global", "club_added", f"New club added: {name}")
-    return redirect("/staff-events?msg=Club added")
+    return _events_redir("Club added")
 
 
 def add_event():
@@ -131,9 +155,9 @@ def add_event():
     try:
         day = date.fromisoformat(request.form.get("day", "")).isoformat()
     except ValueError:
-        return redirect("/staff-events?msg=Please choose the event date")
+        return _events_redir("Please choose the event date")
     if not title:
-        return redirect("/staff-events?msg=Please enter the title")
+        return _events_redir("Please enter the title")
     try:
         deadline = date.fromisoformat(request.form.get("deadline", "")).isoformat()
     except ValueError:
@@ -147,7 +171,7 @@ def add_event():
                      request.form.get("descr", "").strip()[:300], deadline))
     con.close()
     app_db.publish_realtime("global", "event_added", f"New event published: {title}")
-    return redirect("/staff-events?msg=Event added")
+    return _events_redir("Event added")
 
 
 def delete_event(eid):
@@ -159,7 +183,7 @@ def delete_event(eid):
         con.execute("DELETE FROM events WHERE id=?", (eid,))
     con.close()
     app_db.publish_realtime("global", "event_deleted", "Event removed")
-    return redirect("/staff-events?msg=Event deleted")
+    return _events_redir("Event deleted")
 
 
 def delete_club(cid):
@@ -172,7 +196,7 @@ def delete_club(cid):
         con.execute("DELETE FROM clubs WHERE id=?", (cid,))
     con.close()
     app_db.publish_realtime("global", "club_deleted", "Club removed")
-    return redirect("/staff-events?msg=Club deleted")
+    return _events_redir("Club deleted")
 
 
 def setup(app):

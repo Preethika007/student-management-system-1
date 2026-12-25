@@ -53,6 +53,12 @@
                 </div>
 
                 <div class="mb-3">
+                    <label for="department" class="form-label small fw-semibold mb-1">Department</label>
+                    <input type="text" id="department" name="department" class="form-control"
+                           placeholder="e.g. CSE, IT, ECE" value="{{ fd.get('department', '') }}">
+                </div>
+
+                <div class="mb-3">
                     <label for="role" class="form-label small fw-semibold mb-1">Account type</label>
                     <select name="role" id="role" class="form-select">
                         <option value="student" {% if selected_role != 'staff' %}selected{% endif %}>I am a student</option>
@@ -74,7 +80,9 @@
                 <a href="/student-login">Student login</a> &middot;
                 <a href="/staff-login">Staff login</a>
             </div>
-            <a href="/" class="d-block text-center mt-2 small text-muted text-decoration-none">&larr; Back to Home</a>
+            <div class="text-center mt-3">
+                <a href="/" class="edu-back-btn w-100">&larr; Back</a>
+            </div>
         </main>
     </div>
 

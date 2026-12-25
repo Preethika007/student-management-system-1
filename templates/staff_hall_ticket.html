@@ -23,11 +23,7 @@
 <body>
 <div class="bar">
   <strong>EduTrack - Edit Hall Ticket ({{ student.name }})</strong>
-  <div class="d-flex gap-2 align-items-center">
-    <a href="/view-student/{{ student.id }}?next=/exam_schedule%23hall" class="btn btn-sm btn-warning text-dark fw-semibold">&#128065; Preview Student Hall Ticket</a>
-    <a href="/staff_exams?student_id={{ student.id }}" class="btn btn-sm btn-outline-light">Manage Exams</a>
-    <a href="/edit-student/{{ student.id }}" class="edu-back-btn">&larr; Back</a>
-  </div>
+  <a href="/edit-student/{{ student.id }}" class="edu-back-btn">&larr; Back</a>
 </div>
 
 <div class="container py-4">

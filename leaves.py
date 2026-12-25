@@ -116,10 +116,10 @@ def student_layout(title, body):
             f'<nav>{nav}</nav><main>{body}</main>')
 
 
-def staff_layout(title, body):
+def staff_layout(title, body, back="/staff-dashboard"):
     return (f'<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
             f'<title>{title}</title><style>{CSS}</style>'
-            f'<header><span>EduTrack - {title}</span><a href="/staff-dashboard" class="edu-back-btn">&larr; Back</a></header>'
+            f'<header><span>EduTrack - {title}</span><a href="{back}" class="edu-back-btn">&larr; Back</a></header>'
             f'<main class="full">{body}</main>')
 def pill(href, text, on):
     return f'<a class="pill{" on" if on else ""}" href="{href}">{text}</a>'

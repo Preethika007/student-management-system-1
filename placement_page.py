@@ -330,7 +330,7 @@ STAFF_HTML = """<!DOCTYPE html>
 <body>
 <div class="bar">
   <b>EduTrack &middot; Placement Practice Progress</b>
-  <a href="/staff-dashboard" class="edu-back-btn">&larr; Back</a>
+  <a href="{{ back_url or '/staff-dashboard' }}" class="edu-back-btn">&larr; Back</a>
 </div>
 <div class="wrap">
   <div class="stats">
@@ -486,8 +486,17 @@ def register(app, nav_items=None, nav_css=""):
         if session.get("role") != "staff":
             return redirect("/staff-login")
         mentor_id = session["user_id"]
+        raw_sid = request.args.get("student_id", "").strip()
+        back_url = "/staff-dashboard"
         conn = app_db.get_conn()
         try:
+            if raw_sid.isdigit():
+                ok_mentee = conn.execute(
+                    "SELECT 1 FROM users WHERE id = ? AND role = 'student' AND mentor_id = ?",
+                    (int(raw_sid), mentor_id),
+                ).fetchone()
+                if ok_mentee:
+                    back_url = f"/edit-student/{raw_sid}"
             mentees = conn.execute(
                 "SELECT id, name, email FROM users WHERE role = 'student' AND mentor_id = ? ORDER BY name",
                 (mentor_id,),
@@ -553,4 +562,5 @@ def register(app, nav_items=None, nav_css=""):
             started=started,
             total_att=total_att,
             avg_acc=avg_acc,
+            back_url=back_url,
         )
