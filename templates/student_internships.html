@@ -1,0 +1,279 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Internships - EduTrack</title>
+<style>
+  *{box-sizing:border-box;margin:0;padding:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif}
+  body{background:#eef2f7;color:#1f2937}
+  header{height:58px;background:#1a1f6b;color:#fff;padding:0 24px;font-size:20px;font-weight:700;display:flex;align-items:center}
+  .layout{display:flex;min-height:calc(100vh - 58px)}
+  nav.sidebar{width:116px;background:#6d46a8;flex-shrink:0}
+  main{flex:1;padding:20px 22px 48px;min-width:0}
+  .flash{padding:12px 16px;border-radius:10px;margin-bottom:14px;background:#d4f5dd;color:#166534;font-weight:600;border:1px solid #86efac}
+  .flash.err{background:#fde8e6;color:#991b1b;border-color:#fca5a5}
+  .preview-note{background:#fff7da;border:1px solid #fbc531;border-radius:10px;padding:10px 14px;font-size:13px;margin-bottom:14px;color:#78350f}
+  .kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px;margin-bottom:16px}
+  .kpi{background:#fff;border-radius:14px;padding:16px;box-shadow:0 2px 8px rgba(15,23,42,.06);border-left:4px solid #6d46a8}
+  .kpi small{display:block;font-size:12px;color:#64748b;margin-bottom:4px}
+  .kpi b{font-size:24px;color:#1a1f6b}
+  .kpi.ok{border-left-color:#16a34a}
+  .kpi.warn{border-left-color:#d97706}
+  .kpi.info{border-left-color:#2563eb}
+  .card{background:#fff;border-radius:14px;padding:20px;box-shadow:0 2px 8px rgba(15,23,42,.06);margin-bottom:16px}
+  .card h2{font-size:17px;color:#1a1f6b;margin-bottom:6px}
+  .sub{font-size:13px;color:#64748b;margin-bottom:14px}
+  .frm{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px}
+  .frm label{display:block;font-size:12px;font-weight:600;color:#334155;margin-bottom:4px}
+  .frm input{width:100%;padding:9px 11px;border:1px solid #cbd5e1;border-radius:8px;font-size:14px;background:#fff}
+  .frm input:focus{outline:none;border-color:#6d46a8;box-shadow:0 0 0 3px rgba(109,70,168,.15)}
+  .full{grid-column:1/-1}
+  .btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:10px 20px;border:0;border-radius:8px;background:#6d46a8;color:#fff;font-size:14px;font-weight:700;cursor:pointer;text-decoration:none}
+  .btn:hover{background:#55308c}
+  .btn-ok{background:#16a34a}
+  .btn-ok:hover{background:#15803d}
+  .btn-light{background:#f1f5f9;color:#1e293b;border:1px solid #cbd5e1;padding:6px 12px;font-size:12px}
+  .btn-light:hover{background:#e2e8f0}
+  .icard{background:#fff;border-radius:14px;padding:20px;box-shadow:0 2px 8px rgba(15,23,42,.06);margin-bottom:16px;border-top:4px solid #6d46a8}
+  .icard.done{border-top-color:#16a34a}
+  .icard.rej{border-top-color:#dc2626}
+  .icard.pend{border-top-color:#f59e0b}
+  .ihead{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap;margin-bottom:12px}
+  .cname{font-size:18px;font-weight:700;color:#1a1f6b}
+  .cmeta{font-size:13px;color:#64748b;margin-top:3px}
+  .badge{display:inline-block;padding:4px 12px;border-radius:999px;font-size:12px;font-weight:700;white-space:nowrap}
+  .b-ok{background:#dcfce7;color:#166534}
+  .b-pend{background:#fef3c7;color:#92400e}
+  .b-info{background:#dbeafe;color:#1e40af}
+  .b-rej{background:#fee2e2;color:#991b1b}
+  .stepper{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:14px 0}
+  @media(max-width:720px){.stepper{grid-template-columns:repeat(2,1fr)}}
+  .step{padding:10px;border-radius:10px;background:#f8fafc;border:1px solid #e2e8f0;text-align:center;font-size:12px;color:#64748b}
+  .step .num{display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;border-radius:50%;background:#e2e8f0;color:#475569;font-weight:700;margin-bottom:4px}
+  .step.done{background:#f0fdf4;border-color:#86efac;color:#166534;font-weight:600}
+  .step.done .num{background:#16a34a;color:#fff}
+  .step.now{background:#fefce8;border-color:#fde047;color:#854d0e;font-weight:600}
+  .step.now .num{background:#eab308;color:#fff}
+  .step.err{background:#fef2f2;border-color:#fca5a5;color:#991b1b;font-weight:600}
+  .step.err .num{background:#dc2626;color:#fff}
+  .docs{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin:12px 0}
+  .geo-wrap{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-top:8px}
+  .geo-thumb{width:96px;height:72px;object-fit:cover;border-radius:8px;border:1px solid #cbd5e1}
+  .box{background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;padding:14px;margin-top:12px}
+  .box.warn{background:#fffbeb;border-color:#fde68a}
+  .box.err{background:#fef2f2;border-color:#fecaca}
+  .box.ok{background:#f0fdf4;border-color:#bbf7d0}
+  .box h4{font-size:14px;margin-bottom:6px;color:#1e293b}
+  .empty{text-align:center;color:#64748b;padding:24px;font-size:14px}
+</style>
+</head>
+<body>
+<header>EduTrack - Internship</header>
+<div class="layout">
+  <nav class="sidebar"></nav>
+  <main>
+    {% if staff_preview %}
+    <div class="preview-note">Read-only preview mode &mdash; showing this student's internship status and uploaded documents.</div>
+    {% endif %}
+
+    {% with messages = get_flashed_messages(with_categories=true) %}
+      {% for cat, m in messages %}
+        <div class="flash {{ 'err' if cat == 'error' else '' }}">{{ m }}</div>
+      {% endfor %}
+    {% endwith %}
+
+    <div class="kpis">
+      <div class="kpi"><small>Total Internships</small><b>{{ total }}</b></div>
+      <div class="kpi ok"><small>Completed</small><b>{{ completed_count }}</b></div>
+      <div class="kpi info"><small>Offer Approved (In Progress)</small><b>{{ approved_active }}</b></div>
+      <div class="kpi warn"><small>Waiting Mentor Approval</small><b>{{ pending_count }}</b></div>
+    </div>
+
+    {% if not staff_preview %}
+    <div class="card">
+      <h2>Step 1: Submit Internship Offer Letter</h2>
+      <p class="sub">
+        Internship completes only after <b>both</b> mentor approvals:
+        <b>(1) Offer Letter Approval</b> &rarr; <b>(2) Completion Certificate &amp; Geo-tag Photo Approval</b>.
+      </p>
+      <form class="frm" method="POST" action="/internships/apply" enctype="multipart/form-data">
+        <div>
+          <label for="company_name">Company Name *</label>
+          <input id="company_name" name="company_name" maxlength="120" placeholder="e.g. Zoho, TCS, Infosys" required>
+        </div>
+        <div>
+          <label for="role_title">Role / Domain</label>
+          <input id="role_title" name="role_title" maxlength="100" placeholder="e.g. Python Developer Intern">
+        </div>
+        <div>
+          <label for="start_date">Start Date</label>
+          <input id="start_date" name="start_date" type="date">
+        </div>
+        <div>
+          <label for="end_date">End Date</label>
+          <input id="end_date" name="end_date" type="date">
+        </div>
+        <div class="full">
+          <label for="location_note">Company Location / Address (Geo-tag note)</label>
+          <input id="location_note" name="location_note" maxlength="200" placeholder="e.g. Chennai, Guindy / Lat-Long from geo-tag photo">
+        </div>
+        <div>
+          <label for="offer_file">Offer Letter * (PDF / JPG / PNG, max 5 MB)</label>
+          <input id="offer_file" name="offer_file" type="file" accept=".pdf,.jpg,.jpeg,.png" required>
+        </div>
+        <div>
+          <label for="geotag_file">Geo-tag Photo (JPG / PNG, max 5 MB)</label>
+          <input id="geotag_file" name="geotag_file" type="file" accept=".jpg,.jpeg,.png">
+        </div>
+        <div class="full" style="display:flex;justify-content:flex-end;margin-top:4px">
+          <button type="submit" class="btn">Submit Offer Letter for Mentor Approval</button>
+        </div>
+      </form>
+    </div>
+    {% endif %}
+
+    {% for it in items %}
+      {% set os = it.offer_status %}
+      {% set cs = it.cert_status %}
+      {% set st = it.overall_status %}
+      <div class="icard {{ 'done' if st == 'Completed' else ('rej' if 'Rejected' in st else ('pend' if 'Pending' in st else '')) }}">
+        <div class="ihead">
+          <div>
+            <div class="cname">{{ it.company_name }}</div>
+            <div class="cmeta">
+              {% if it.role_title %}{{ it.role_title }} &middot; {% endif %}
+              {% if it.start_date or it.end_date %}{{ it.start_date or '?' }} to {{ it.end_date or '?' }}{% endif %}
+              {% if it.location_note %}<br>&#128205; {{ it.location_note }}{% endif %}
+            </div>
+          </div>
+          {% if st == 'Completed' %}
+            <span class="badge b-ok">&#10004; Completed</span>
+          {% elif st == 'Offer Approved' %}
+            <span class="badge b-info">Offer Approved &mdash; Upload Certificate</span>
+          {% elif 'Rejected' in st %}
+            <span class="badge b-rej">{{ st }}</span>
+          {% else %}
+            <span class="badge b-pend">{{ st }}</span>
+          {% endif %}
+        </div>
+
+        <div class="stepper">
+          <div class="step done">
+            <div class="num">&#10003;</div><br>Offer Submitted
+          </div>
+          <div class="step {{ 'done' if os == 'Approved' else ('err' if os == 'Rejected' else 'now') }}">
+            <div class="num">{{ '✓' if os == 'Approved' else ('!' if os == 'Rejected' else '2') }}</div><br>
+            Offer {{ os }}
+          </div>
+          <div class="step {{ 'done' if cs == 'Approved' else ('err' if cs == 'Rejected' else ('now' if cs == 'Pending' or os == 'Approved' else '')) }}">
+            <div class="num">{{ '✓' if cs == 'Approved' else ('!' if cs == 'Rejected' else '3') }}</div><br>
+            Certificate {{ cs }}
+          </div>
+          <div class="step {{ 'done' if st == 'Completed' else '' }}">
+            <div class="num">{{ '✓' if st == 'Completed' else '4' }}</div><br>
+            {{ 'Completed!' if st == 'Completed' else 'Completion' }}
+          </div>
+        </div>
+
+        <div class="docs">
+          {% if it.offer_file %}
+            <a class="btn btn-light" href="/internships/file/{{ it.id }}/offer" target="_blank">&#128196; View Offer Letter</a>
+          {% endif %}
+          {% if it.geotag_file %}
+            <a class="btn btn-light" href="/internships/file/{{ it.id }}/geotag" target="_blank">&#128247; View Geo-tag Photo</a>
+          {% endif %}
+          {% if it.cert_file %}
+            <a class="btn btn-light" href="/internships/file/{{ it.id }}/cert" target="_blank">&#127942; View Certificate</a>
+          {% endif %}
+        </div>
+
+        {% if it.geotag_file %}
+        <div class="geo-wrap">
+          <a href="/internships/file/{{ it.id }}/geotag" target="_blank">
+            <img class="geo-thumb" src="/internships/file/{{ it.id }}/geotag" alt="Geo-tag Photo">
+          </a>
+          <span style="font-size:12px;color:#64748b">Geo-tag photo uploaded</span>
+        </div>
+        {% endif %}
+
+        {% if os == 'Pending' %}
+          <div class="box warn">
+            <h4>Waiting for Mentor Approval (Offer Letter)</h4>
+            <p style="font-size:13px;color:#78350f">Once your mentor approves your offer letter, you can upload your Completion Certificate here.</p>
+          </div>
+        {% elif os == 'Rejected' %}
+          <div class="box err">
+            <h4>Offer Letter Rejected</h4>
+            <p style="font-size:13px;color:#991b1b;margin-bottom:10px">Reason: {{ it.offer_remark or 'Please re-upload a valid offer letter.' }}</p>
+            {% if not staff_preview %}
+            <form class="frm" method="POST" action="/internships/{{ it.id }}/reupload-offer" enctype="multipart/form-data">
+              <div>
+                <label>Company Name</label>
+                <input name="company_name" value="{{ it.company_name }}" required>
+              </div>
+              <div>
+                <label>Location / Geo-tag note</label>
+                <input name="location_note" value="{{ it.location_note or '' }}">
+              </div>
+              <div>
+                <label>New Offer Letter * (PDF/JPG/PNG)</label>
+                <input type="file" name="offer_file" accept=".pdf,.jpg,.jpeg,.png" required>
+              </div>
+              <div>
+                <label>Geo-tag Photo (optional update)</label>
+                <input type="file" name="geotag_file" accept=".jpg,.jpeg,.png">
+              </div>
+              <div class="full">
+                <button type="submit" class="btn">Re-submit Offer Letter</button>
+              </div>
+            </form>
+            {% endif %}
+          </div>
+        {% elif os == 'Approved' and cs in ('Not Uploaded', 'Rejected') %}
+          <div class="box {{ 'err' if cs == 'Rejected' else '' }}">
+            <h4>{% if cs == 'Rejected' %}Certificate Rejected &mdash; Re-upload{% else %}Step 3: Upload Completion Certificate &amp; Geo-tag Photo{% endif %}</h4>
+            {% if cs == 'Rejected' %}
+              <p style="font-size:13px;color:#991b1b;margin-bottom:8px">Reason: {{ it.cert_remark or 'Please re-upload a valid certificate.' }}</p>
+            {% endif %}
+            {% if not staff_preview %}
+            <form class="frm" method="POST" action="/internships/{{ it.id }}/certificate" enctype="multipart/form-data" style="margin-top:8px">
+              <div>
+                <label>Completion Certificate * (PDF / JPG / PNG)</label>
+                <input type="file" name="cert_file" accept=".pdf,.jpg,.jpeg,.png" required>
+              </div>
+              <div>
+                <label>Geo-tag Photo {{ '(optional — already uploaded)' if it.geotag_file else '* (JPG / PNG)' }}</label>
+                <input type="file" name="geotag_file" accept=".jpg,.jpeg,.png" {% if not it.geotag_file %}required{% endif %}>
+              </div>
+              <div class="full">
+                <label>Location / Workplace Note</label>
+                <input name="location_note" value="{{ it.location_note or '' }}" placeholder="Company location details">
+              </div>
+              <div class="full">
+                <button type="submit" class="btn btn-ok">Submit Certificate for Mentor Approval</button>
+              </div>
+            </form>
+            {% else %}
+              <p style="font-size:13px;color:#64748b">Student has not uploaded the completion certificate yet.</p>
+            {% endif %}
+          </div>
+        {% elif os == 'Approved' and cs == 'Pending' %}
+          <div class="box warn">
+            <h4>Waiting for Mentor Approval (Completion Certificate)</h4>
+            <p style="font-size:13px;color:#78350f">Once your mentor approves your certificate, this internship will be marked <b>Completed</b>.</p>
+          </div>
+        {% elif st == 'Completed' %}
+          <div class="box ok">
+            <h4>&#10004; Internship Completed &amp; Approved by Mentor</h4>
+            <p style="font-size:13px;color:#166534">Both your Offer Letter and Completion Certificate have been verified and approved.</p>
+          </div>
+        {% endif %}
+      </div>
+    {% else %}
+      <div class="card empty">No internships submitted yet. Upload your Offer Letter above to start!</div>
+    {% endfor %}
+  </main>
+</div>
+</body>
+</html>

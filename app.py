@@ -567,6 +567,7 @@ ALLOWED_PREVIEW_TARGETS = (
     "/exam_schedule#hall",
     "/events",
     "/student-placement",
+    "/internships",
 )
 
 
@@ -1072,6 +1073,7 @@ STUDENT_PORTAL_PATHS = (
     "/exam_schedule",
     "/events",
     "/student-placement",
+    "/internships",
 )
 
 
@@ -1700,6 +1702,9 @@ def full_width_pages(response):
 
 import placement_page
 placement_page.register(app)
+
+import internships
+internships.setup(app)
 
 import realtime
 realtime.setup(app)

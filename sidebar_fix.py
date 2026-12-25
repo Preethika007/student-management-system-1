@@ -14,6 +14,7 @@ STUDENT_PAGES = (
     "/exam_schedule",
     "/events",
     "/student-placement",
+    "/internships",
 )
 
 NAV_ITEMS = [
@@ -22,6 +23,7 @@ NAV_ITEMS = [
     ("Attendance", "&#128197;", "/attendance"),
     ("Marks", "&#127891;", "/marks"),
     ("Certificates", "&#127942;", "/certificates"),
+    ("Internship", "&#128188;", "/internships"),
     ("Fees", "&#128176;", "/fees_feedback"),
     ("Feedback", "&#128172;", "/teacher-feedback"),
     ("Leave", "&#128221;", "/leave"),
@@ -89,11 +91,11 @@ nav#edutrack-nav a {
   flex-direction: column !important;
   align-items: center !important;
   justify-content: center !important;
-  gap: 3px !important;
+  gap: 2px !important;
   width: 100% !important;
-  height: 58px !important;
-  min-height: 58px !important;
-  padding: 6px 4px !important;
+  height: 52px !important;
+  min-height: 52px !important;
+  padding: 5px 4px !important;
   margin: 0 !important;
   color: #fff !important;
   text-decoration: none !important;
@@ -107,7 +109,7 @@ nav#edutrack-nav a {
 }
 nav#edutrack-nav a .ico {
   display: block !important;
-  font-size: 20px !important;
+  font-size: 18px !important;
   line-height: 1.1 !important;
   margin: 0 !important;
 }

@@ -535,6 +535,29 @@ def init_all_dbs():
                 answered_at TEXT NOT NULL,
                 PRIMARY KEY(user_id, qid)
             )""")
+
+            conn.execute(f"""CREATE TABLE IF NOT EXISTS internships (
+                id {pk},
+                user_id INTEGER NOT NULL,
+                company_name TEXT NOT NULL,
+                role_title TEXT DEFAULT '',
+                start_date TEXT DEFAULT '',
+                end_date TEXT DEFAULT '',
+                location_note TEXT DEFAULT '',
+                offer_file TEXT DEFAULT '',
+                offer_orig TEXT DEFAULT '',
+                offer_status TEXT DEFAULT 'Pending',
+                offer_remark TEXT DEFAULT '',
+                geotag_file TEXT DEFAULT '',
+                geotag_orig TEXT DEFAULT '',
+                cert_file TEXT DEFAULT '',
+                cert_orig TEXT DEFAULT '',
+                cert_status TEXT DEFAULT 'Not Uploaded',
+                cert_remark TEXT DEFAULT '',
+                overall_status TEXT DEFAULT 'Offer Pending',
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            )""")
             conn.execute(f"""CREATE TABLE IF NOT EXISTS stored_files (
                 bucket TEXT NOT NULL,
                 filename TEXT NOT NULL,
