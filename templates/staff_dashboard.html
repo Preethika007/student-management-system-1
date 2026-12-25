@@ -98,6 +98,13 @@
   {% endif %}
   </div>
 
+  {% if unassigned_count and unassigned_count > 0 %}
+  <div class="card" style="background:#fff7da;border-color:#fbc531;display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap">
+    <span><b>{{ unassigned_count }}</b> newly registered student{{ 's' if unassigned_count != 1 else '' }} waiting to be added &amp; activated.</span>
+    <a href="/add-mentees" class="btn add">+ Review &amp; Activate</a>
+  </div>
+  {% endif %}
+
   <div class="tools">
     <form method="GET">
       <input type="text" name="q" value="{{ q }}" placeholder="Search name, email, department">

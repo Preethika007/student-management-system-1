@@ -263,7 +263,7 @@ def do_login(role, template, dashboard):
     error = None
     info = None
     if request.args.get("registered"):
-        info = "Registration successful! You can log in now."
+        info = "Registration successful! Please wait for staff to activate your account before logging in."
     if request.method == "POST":
         email = clean_email(request.form.get("email"))
         password = request.form.get("password", "")
@@ -370,7 +370,7 @@ def register():
                 error = "Wrong staff code"
             active, mentor_id = 1, None
         else:
-            role, active = "student", 1
+            role, active = "student", 0
             if mentor_id not in valid_mentor_ids:
                 mentor_id = None
 
@@ -442,6 +442,9 @@ def staff_dashboard():
     students = conn.execute(sql, params).fetchall()
 
     me = conn.execute("SELECT name FROM users WHERE id = ?", (session["user_id"],)).fetchone()
+    unassigned_count = conn.execute(
+        "SELECT COUNT(*) FROM users WHERE role = 'student' AND mentor_id IS NULL"
+    ).fetchone()[0]
     conn.close()
     return render_template(
         "staff_dashboard.html",
@@ -454,6 +457,7 @@ def staff_dashboard():
         inactive=stats["inactive"],
         avg_att=stats["avg_att"],
         dept_counts=stats["dept_counts"],
+        unassigned_count=unassigned_count,
     )
 
 
@@ -463,15 +467,33 @@ def add_mentees():
         return redirect("/staff-login")
     conn = get_db()
     if request.method == "POST":
+        activate_now = request.form.get("action") == "add_activate"
+        single_id = to_number(request.form.get("activate_one"), int)
         added_ids = []
-        for raw_sid in request.form.getlist("student_ids"):
-            sid = to_number(raw_sid, int)
-            if sid is not None:
-                conn.execute(
-                    "UPDATE users SET mentor_id = ? "
-                    "WHERE id = ? AND role = 'student' AND mentor_id IS NULL",
-                    (session["user_id"], sid))
-                added_ids.append(sid)
+        if single_id is not None:
+            conn.execute(
+                "UPDATE users SET mentor_id = ?, active = 1 "
+                "WHERE id = ? AND role = 'student' AND mentor_id IS NULL",
+                (session["user_id"], single_id),
+            )
+            added_ids.append(single_id)
+        else:
+            for raw_sid in request.form.getlist("student_ids"):
+                sid = to_number(raw_sid, int)
+                if sid is not None:
+                    if activate_now:
+                        conn.execute(
+                            "UPDATE users SET mentor_id = ?, active = 1 "
+                            "WHERE id = ? AND role = 'student' AND mentor_id IS NULL",
+                            (session["user_id"], sid),
+                        )
+                    else:
+                        conn.execute(
+                            "UPDATE users SET mentor_id = ? "
+                            "WHERE id = ? AND role = 'student' AND mentor_id IS NULL",
+                            (session["user_id"], sid),
+                        )
+                    added_ids.append(sid)
         conn.commit()
         conn.close()
         for sid in added_ids:
@@ -479,10 +501,11 @@ def add_mentees():
         return redirect("/staff-dashboard")
     q = request.args.get("q", "").strip()
     rows = conn.execute(
-        "SELECT u.id, u.name, u.email, s.department FROM users u "
+        "SELECT u.id, u.name, u.email, u.active, s.department FROM users u "
         "LEFT JOIN students s ON s.user_id = u.id "
         "WHERE u.role = 'student' AND u.mentor_id IS NULL "
-        "AND (LOWER(COALESCE(u.name,'')) LIKE LOWER(?) OR LOWER(COALESCE(u.email,'')) LIKE LOWER(?))",
+        "AND (LOWER(COALESCE(u.name,'')) LIKE LOWER(?) OR LOWER(COALESCE(u.email,'')) LIKE LOWER(?)) "
+        "ORDER BY u.id DESC",
         (f"%{q}%", f"%{q}%")).fetchall()
     conn.close()
     return render_template("add_mentees.html", students=rows, q=q)
