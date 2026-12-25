@@ -339,7 +339,8 @@ def init_all_dbs():
                 pgpa REAL,
                 achievements REAL,
                 attendance REAL,
-                arrears INTEGER
+                arrears INTEGER,
+                photo TEXT
             )""")
 
             add_missing_columns(conn, "users", {"active": "INTEGER DEFAULT 1", "mentor_id": "INTEGER"})
@@ -350,6 +351,7 @@ def init_all_dbs():
                 "achievements": "REAL",
                 "attendance": "REAL",
                 "arrears": "INTEGER",
+                "photo": "TEXT",
             })
 
             detail_cols = ", ".join(f"{f} TEXT" for f in DETAILS_FIELDS if f != "college_id")

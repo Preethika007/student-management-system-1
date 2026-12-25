@@ -41,7 +41,7 @@
 
     <form method="post">
       <table>
-        <tr><th></th><th>Name</th><th>Email</th><th>Department</th><th>Status</th><th>Quick Action</th></tr>
+        <tr><th></th><th>Name</th><th>Email</th><th>Department</th><th>Status</th></tr>
         {% for s in students %}
         <tr>
           <td><input type="checkbox" name="student_ids" value="{{ s['id'] }}"></td>
@@ -49,12 +49,9 @@
           <td>{{ s['email'] }}</td>
           <td>{{ s['department'] or '-' }}</td>
           <td><span class="tag {{ 'on' if s['active'] else 'off' }}">{{ 'Active' if s['active'] else 'Waiting Activation' }}</span></td>
-          <td>
-            <button type="submit" name="activate_one" value="{{ s['id'] }}" class="btn-sm">Add &amp; Activate</button>
-          </td>
         </tr>
         {% else %}
-        <tr><td colspan="6" style="text-align:center;color:#666;padding:24px">No unassigned students waiting.</td></tr>
+        <tr><td colspan="5" style="text-align:center;color:#666;padding:24px">No unassigned students waiting.</td></tr>
         {% endfor %}
       </table>
       <div class="acts">

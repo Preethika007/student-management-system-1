@@ -6,7 +6,8 @@
 <main>
   <section class="card">
     <div class="row">
-      {% if d.photo %}<img class="photo" src="{{ url_for('edutrack_home.photo', cid=d.college_id) }}" alt="Profile photo">
+      {% if avatar_url %}<img class="photo" src="{{ avatar_url }}" alt="Profile photo">
+      {% elif d.photo %}<img class="photo" src="{{ url_for('edutrack_home.photo', cid=d.college_id) }}" alt="Profile photo">
       {% else %}<div class="photo" role="img" aria-label="No photo"></div>{% endif %}
       <div><h2 style="margin-bottom:6px">{{ d.name or '-' }}</h2>
         <div>College ID: {{ d.college_id }}</div><div>College Email: {{ d.email or '-' }}</div></div>

@@ -271,7 +271,19 @@ def student_home():
         v = shown.get(f) or ""
         if v:
             shown[f] = "X" * max(len(v) - 4, 0) + v[-4:]
-    return render_template("student_home.html", d=shown, age=age(data.get("dob")), sections=SECTIONS)
+    avatar_url = None
+    aid = app_db.active_student_id()
+    if data.get("photo") and data.get("college_id"):
+        avatar_url = url_for("edutrack_home.photo", cid=data["college_id"])
+    elif aid:
+        con = db()
+        try:
+            srow = con.execute("SELECT photo FROM students WHERE user_id = ?", (aid,)).fetchone()
+            if srow and srow["photo"]:
+                avatar_url = url_for("student_avatar", user_id=aid)
+        finally:
+            con.close()
+    return render_template("student_home.html", d=shown, age=age(data.get("dob")), sections=SECTIONS, avatar_url=avatar_url)
 
 
 @bp.route("/student-photo/<cid>")

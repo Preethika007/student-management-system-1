@@ -80,7 +80,7 @@ def get_staff_list(conn):
 PROFILE_SQL = """
     SELECT u.id, u.name, u.email, u.active, u.mentor_id, m.name AS mentor_name,
            s.department, s.year, s.phone, s.cgpa, s.pgpa, s.achievements,
-           s.attendance, s.arrears
+           s.attendance, s.arrears, s.photo
     FROM users u
     LEFT JOIN users m ON m.id = u.mentor_id
     LEFT JOIN students s ON s.user_id = u.id
@@ -240,11 +240,26 @@ def get_timetable_data(conn, mentor_id):
     return slots, rows
 
 
+def _student_avatar_url(conn, user_id, email, student_photo=None):
+    """Return URL for student's profile picture (student upload first, then Home details photo)."""
+    if student_photo:
+        return url_for("student_avatar", user_id=user_id)
+    if email:
+        drow = conn.execute(
+            "SELECT college_id, photo FROM details WHERE lower(email) = ?",
+            (email.lower(),),
+        ).fetchone()
+        if drow and drow["photo"] and drow["college_id"]:
+            return url_for("edutrack_home.photo", cid=drow["college_id"])
+    return None
+
+
 def render_profile(p, staff_view):
     initials = "".join(part[0] for part in p["name"].split()[:2]).upper() or "?"
     conn = get_db()
     try:
         tt_slots, tt_rows = get_timetable_data(conn, p["mentor_id"])
+        avatar_url = _student_avatar_url(conn, p["id"], p["email"], p.get("photo"))
     finally:
         conn.close()
     return render_template(
@@ -254,6 +269,8 @@ def render_profile(p, staff_view):
         year_now=year_number(p["year"]),
         initials=initials,
         staff_view=staff_view,
+        staff_preview=app_db.is_staff_preview(),
+        avatar_url=avatar_url,
         timetable_slots=tt_slots,
         timetable_rows=tt_rows,
     )
@@ -648,6 +665,90 @@ def student_dashboard():
     return redirect("/student-login")
 
 
+@app.route("/student/upload-photo", methods=["POST"])
+def student_upload_photo():
+    if app_db.is_staff_preview():
+        flash("Read-only preview mode — cannot change photo here.", "error")
+        return redirect("/student-dashboard")
+    if session.get("role") != "student" or not session.get("user_id"):
+        return redirect("/student-login")
+    uid = session["user_id"]
+    f = request.files.get("photo")
+    if not f or not f.filename:
+        flash("Please choose a photo file (JPG, PNG, or WEBP).", "error")
+        return redirect("/student-dashboard")
+    ext = os.path.splitext(f.filename)[1].lower()
+    if ext not in (".jpg", ".jpeg", ".png", ".webp"):
+        flash("Only JPG, PNG, or WEBP photos are allowed.", "error")
+        return redirect("/student-dashboard")
+    data = f.read(5 * 1024 * 1024 + 1)
+    if len(data) > 5 * 1024 * 1024:
+        flash("Photo is too large (max 5 MB).", "error")
+        return redirect("/student-dashboard")
+    if not data:
+        flash("Uploaded file is empty.", "error")
+        return redirect("/student-dashboard")
+
+    import secrets as _secrets
+    new_name = _secrets.token_hex(12) + ext
+    app_db.save_stored_file("photos", new_name, data, f.mimetype)
+    old_photo = None
+    conn = get_db()
+    try:
+        ensure_student_row(conn, uid)
+        old_row = conn.execute("SELECT photo FROM students WHERE user_id = ?", (uid,)).fetchone()
+        old_photo = old_row["photo"] if old_row else None
+        with conn:
+            conn.execute("UPDATE students SET photo = ? WHERE user_id = ?", (new_name, uid))
+            user = conn.execute("SELECT email FROM users WHERE id = ?", (uid,)).fetchone()
+            if user and user["email"]:
+                conn.execute(
+                    "UPDATE details SET photo = ? WHERE lower(email) = ?",
+                    (new_name, user["email"].lower()),
+                )
+    finally:
+        conn.close()
+    if old_photo and old_photo != new_name:
+        app_db.delete_stored_file("photos", old_photo)
+    app_db.publish_realtime("staff", "profile_photo", "Student updated profile picture", student_id=uid)
+    flash("Profile picture updated!", "success")
+    return redirect("/student-dashboard")
+
+
+@app.route("/student-avatar/<int:user_id>")
+def student_avatar(user_id):
+    role = session.get("role")
+    conn = get_db()
+    try:
+        allowed = (role == "student" and session.get("user_id") == user_id)
+        if not allowed and role == "staff":
+            allowed = get_my_student(conn, user_id) is not None
+        if not allowed:
+            abort(403)
+        srow = conn.execute("SELECT photo FROM students WHERE user_id = ?", (user_id,)).fetchone()
+        fname = srow["photo"] if srow and srow["photo"] else None
+        if not fname:
+            urow = conn.execute("SELECT email FROM users WHERE id = ?", (user_id,)).fetchone()
+            if urow and urow["email"]:
+                drow = conn.execute(
+                    "SELECT photo FROM details WHERE lower(email) = ?",
+                    (urow["email"].lower(),),
+                ).fetchone()
+                fname = drow["photo"] if drow and drow["photo"] else None
+    finally:
+        conn.close()
+    if not fname:
+        abort(404)
+    resp = app_db.send_stored_file(
+        "photos",
+        fname,
+        legacy_dirs=(os.path.join(app.instance_path, "photos"),),
+    )
+    if resp is None:
+        abort(404)
+    return resp
+
+
 @app.route("/edit-profile", methods=["GET", "POST"])
 def edit_profile():
     if session.get("role") != "student":
@@ -730,11 +831,7 @@ def get_exam_student_context(conn, user_id):
     seat = (ht["seat"].strip() if ht and ht["seat"] else "") or reg_no
     raw_instr = (ht["instructions"].strip() if ht and ht["instructions"] else "")
     instructions = [line.strip() for line in raw_instr.splitlines() if line.strip()] or DEFAULT_HALL_INSTRUCTIONS
-    photo_url = (
-        url_for("edutrack_home.photo", cid=details["college_id"])
-        if details and details["college_id"] and details["photo"]
-        else None
-    )
+    photo_url = _student_avatar_url(conn, user_id, email, profile.get("photo") if profile else None)
     return {
         "name": name,
         "reg_no": reg_no,
