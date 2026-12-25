@@ -524,6 +524,17 @@ def init_all_dbs():
                 time_range TEXT NOT NULL,
                 PRIMARY KEY(mentor_id, period_num)
             )""")
+
+            conn.execute("""CREATE TABLE IF NOT EXISTS placement_progress (
+                user_id INTEGER NOT NULL,
+                qid TEXT NOT NULL,
+                topic TEXT NOT NULL,
+                level TEXT NOT NULL,
+                choice INTEGER NOT NULL,
+                is_correct INTEGER NOT NULL,
+                answered_at TEXT NOT NULL,
+                PRIMARY KEY(user_id, qid)
+            )""")
             conn.execute(f"""CREATE TABLE IF NOT EXISTS stored_files (
                 bucket TEXT NOT NULL,
                 filename TEXT NOT NULL,

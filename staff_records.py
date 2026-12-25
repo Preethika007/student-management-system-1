@@ -28,9 +28,7 @@ a.back{display:inline-block;margin-bottom:12px;color:#243a8f}"""
 
 def page(title, body, back=None):
     """Common page. back = URL for the '← Back' button on the right side of the header."""
-    back_btn = ('<a href="%s" style="float:right;padding:6px 14px!important;background:#fff!important;'
-                'color:#1a237e!important;border-radius:6px!important;text-decoration:none!important;'
-                'font-weight:700!important">&larr; Back</a>' % back) if back else ""
+    back_btn = ('<a href="%s" class="edu-back-btn">&larr; Back</a>' % back) if back else ""
     return ('<!doctype html><meta charset="utf-8">'
             '<meta name="viewport" content="width=device-width,initial-scale=1">'
             '<title>%s</title><style>%s</style>'

@@ -13,6 +13,7 @@ STUDENT_PAGES = (
     "/leave",
     "/exam_schedule",
     "/events",
+    "/student-placement",
 )
 
 NAV_ITEMS = [
@@ -27,6 +28,7 @@ NAV_ITEMS = [
     ("Exams", "&#128203;", "/exam_schedule"),
     ("Hall Ticket", "&#127915;", "/exam_schedule#hall"),
     ("Events", "&#127881;", "/events"),
+    ("Placement", "&#127919;", "/student-placement"),
 ]
 
 UNIFIED_CSS = """<style id="edutrack-unified-sidebar-css">
@@ -193,7 +195,53 @@ _SIDEBAR_RE = re.compile(
 )
 
 
+UNIFIED_BACK_CSS = """<style id="edutrack-back-btn-css">
+.edu-back-btn {
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  gap: 6px !important;
+  padding: 7px 16px !important;
+  border-radius: 8px !important;
+  background: #ffffff !important;
+  color: #1a1f6b !important;
+  border: 1px solid #d1d5db !important;
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif !important;
+  font-size: 14px !important;
+  font-weight: 700 !important;
+  line-height: 1.2 !important;
+  text-decoration: none !important;
+  white-space: nowrap !important;
+  box-shadow: 0 1px 2px rgba(0,0,0,.08) !important;
+  cursor: pointer !important;
+  transition: background .15s !important;
+}
+.edu-back-btn:hover {
+  background: #eef2ff !important;
+  color: #1a1f6b !important;
+}
+</style>"""
+
+
 def setup(app):
+    @app.after_request
+    def inject_unified_back_css(resp):
+        if (
+            resp.status_code != 200
+            or resp.mimetype != "text/html"
+            or resp.direct_passthrough
+            or request.headers.get("X-Requested-With") == "edutrack-live"
+        ):
+            return resp
+        html = resp.get_data(as_text=True)
+        if "edu-back-btn" in html and 'id="edutrack-back-btn-css"' not in html:
+            if "</head>" in html:
+                html = html.replace("</head>", UNIFIED_BACK_CSS + "</head>", 1)
+            else:
+                html = UNIFIED_BACK_CSS + html
+            resp.set_data(html)
+        return resp
+
     @app.after_request
     def fix_sidebar(resp):
         if (

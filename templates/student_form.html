@@ -42,7 +42,7 @@ input:focus,select:focus{outline:2px solid #243a8f33;border-color:#243a8f}
 
 <header>
   <b>EduTrack - {% if mode == 'add' %}Add student{% elif mode == 'self' %}Edit my profile{% else %}Edit student{% endif %}</b>
-  <a href="{{ '/student-dashboard' if mode == 'self' else '/staff-dashboard' }}">&larr; Back</a>
+  <a href="{{ '/student-dashboard' if mode == 'self' else '/staff-dashboard' }}" class="edu-back-btn">&larr; Back</a>
 </header>
 <div class="page">
 
@@ -163,6 +163,8 @@ input:focus,select:focus{outline:2px solid #243a8f33;border-color:#243a8f}
     <span class="ic">&#128198;</span><span><b>Time Table</b><small>Edit Mon&ndash;Fri periods &amp; times</small></span></a>
   <a class="tile" style="--c:#c0392b" href="/staff-events">
     <span class="ic">&#127881;</span><span><b>Events &amp; Clubs</b><small>All students</small></span></a>
+  <a class="tile" style="--c:#2563eb" href="/staff-placement">
+    <span class="ic">&#127919;</span><span><b>Placement</b><small>View practice progress &amp; accuracy</small></span></a>
 </div>
 {% endif %}
 

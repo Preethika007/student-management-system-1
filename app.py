@@ -566,6 +566,7 @@ ALLOWED_PREVIEW_TARGETS = (
     "/exam_schedule",
     "/exam_schedule#hall",
     "/events",
+    "/student-placement",
 )
 
 
@@ -1070,6 +1071,7 @@ STUDENT_PORTAL_PATHS = (
     "/leave",
     "/exam_schedule",
     "/events",
+    "/student-placement",
 )
 
 
@@ -1524,7 +1526,7 @@ def staff_fees_overview():
  table{{width:100%;border-collapse:collapse;text-align:left}}
  th,td{{padding:12px;border-bottom:1px solid #dde}}
 </style></head><body>
-<header><b>EduTrack - Student Fees</b><a href="/staff-dashboard">← Back</a></header>
+<header><b>EduTrack - Student Fees</b><a href="/staff-dashboard" class="edu-back-btn">&larr; Back</a></header>
 <div class="box"><table>
  <tr><th>Student</th><th>Email</th><th>Department</th><th>Total Fees</th><th>Paid</th><th>Balance</th><th>Action</th></tr>
  {tr}
@@ -1633,7 +1635,7 @@ def staff_fees(user_id):
  input{{width:130px;padding:8px}}
  button{{background:#1d5fd6;color:#fff;border:0;padding:9px 18px;border-radius:8px;cursor:pointer}}
 </style></head><body>
-<header><b>EduTrack - Fees ({_html.escape(student['name'])})</b><a href="/edit-student/{user_id}">← Back</a></header><div class="cards">
+<header><b>EduTrack - Fees ({_html.escape(student['name'])})</b><a href="/edit-student/{user_id}" class="edu-back-btn">&larr; Back</a></header><div class="cards">
  <div>Total Fees<b>₹{grand_total}</b></div>
  <div>Paid<b>₹{grand_paid}</b></div>
  <div>Balance<b>₹{grand_total - grand_paid}</b></div>
@@ -1695,6 +1697,9 @@ def full_width_pages(response):
         """
         response.set_data(response.get_data(as_text=True) + extra)
     return response
+
+import placement_page
+placement_page.register(app)
 
 import realtime
 realtime.setup(app)
