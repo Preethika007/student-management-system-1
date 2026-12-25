@@ -1,6 +1,11 @@
 {% extends "eh_base.html" %}
+{% block title %}Student Profiles - EduTrack{% endblock %}
 {% block body %}
-<header>EduTrack · Staff: Students</header>
+<header style="display:flex;justify-content:space-between;align-items:center;gap:12px">
+  <span>EduTrack · Staff: Student Profiles</span>
+  <a href="/staff-dashboard"
+     style="background:#fff;color:#141a4a;padding:6px 16px;border-radius:8px;text-decoration:none;font-size:14px;font-weight:700">&larr; Back</a>
+</header>
 <main>
   <section class="card">
     <h2>Select a student</h2>

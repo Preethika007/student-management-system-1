@@ -119,7 +119,7 @@ def student_layout(title, body):
 def staff_layout(title, body):
     return (f'<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
             f'<title>{title}</title><style>{CSS}</style>'
-            f'<header>EduTrack - {title}<a href="javascript:history.back()" style="float:right;padding:6px 14px;background:#fff;color:#1a237e;border-radius:6px;text-decoration:none;font-weight:700">&larr; Back</a></header>'
+            f'<header>EduTrack - {title}<a href="/staff-dashboard" style="float:right;padding:6px 14px;background:#fff;color:#1a237e;border-radius:6px;text-decoration:none;font-weight:700">&larr; Back</a></header>'
             f'<main class="full">{body}</main>')
 def pill(href, text, on):
     return f'<a class="pill{" on" if on else ""}" href="{href}">{text}</a>'
