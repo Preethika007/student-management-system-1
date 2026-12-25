@@ -55,7 +55,7 @@
 
     <div class="card">
       <h2>Give Feedback to All Your Staff &amp; Teachers</h2>
-      <p class="note">Your feedback is <b>anonymous</b> and visible <b>only to that specific staff member / teacher</b>.</p>
+      <p class="note">Your feedback is private and visible <b>only to that specific staff member / teacher</b>.</p>
       <div class="summary">
         <span><b>{{ done_count }}</b> of <b>{{ total_staff }}</b> feedback submitted</span>
         <div class="prog"><div style="width:{{ ((done_count * 100 / total_staff) | round(0) | int) if total_staff else 0 }}%"></div></div>
@@ -83,7 +83,7 @@
 
         {% if is_done %}
           <div class="done-box">
-            Thank you! Your anonymous feedback was sent privately to <b>{{ s.name }}</b>.
+            Thank you! Your feedback was sent privately to <b>{{ s.name }}</b>.
           </div>
         {% elif staff_preview %}
           <div class="note" style="padding:10px 0">Read-only preview mode &mdash; feedback cannot be submitted here.</div>
@@ -103,7 +103,7 @@
             <div>
               <label class="fb-label" for="sc{{ s.id }}">Comment (optional)</label>
               <textarea id="sc{{ s.id }}" class="fb-input" name="comment" rows="2" maxlength="300"
-                        placeholder="Write anonymous feedback for {{ s.name }}"></textarea>
+                        placeholder="Write feedback for {{ s.name }}"></textarea>
             </div>
             <button class="btn" type="submit">Submit Feedback</button>
           </form>
@@ -133,7 +133,7 @@
 
         {% if is_done %}
           <div class="done-box">
-            Thank you! Your anonymous feedback for <b>{{ t.name }}</b> ({{ t.subject }}) has been submitted.
+            Thank you! Your feedback for <b>{{ t.name }}</b> ({{ t.subject }}) has been submitted.
           </div>
         {% elif staff_preview %}
           <div class="note" style="padding:10px 0">Read-only preview mode &mdash; feedback cannot be submitted here.</div>
@@ -153,7 +153,7 @@
             <div>
               <label class="fb-label" for="tc{{ t.id }}">Comment (optional)</label>
               <textarea id="tc{{ t.id }}" class="fb-input" name="comment" rows="2" maxlength="300"
-                        placeholder="Write anonymous feedback for {{ t.name }}"></textarea>
+                        placeholder="Write feedback for {{ t.name }}"></textarea>
             </div>
             <button class="btn" type="submit">Submit Feedback</button>
           </form>

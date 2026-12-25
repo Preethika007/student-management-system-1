@@ -27,7 +27,7 @@
     {% endfor %}
   {% endwith %}
 
-  <p class="text-muted small mb-3">Private view: Only anonymous feedback submitted directly to <b>{{ staff_name }}</b> (and your linked subject teachers) is shown here.</p>
+  <p class="text-muted small mb-3">Private view: Only feedback submitted directly to <b>{{ staff_name }}</b> (and your linked subject teachers) is shown here.</p>
 
   <div class="row g-3 mb-4">
     <div class="col-4">
@@ -55,7 +55,7 @@
     {% if items %}
     <div class="table-responsive">
       <table class="table align-middle mb-0">
-        <thead><tr><th>#</th><th>Rating</th><th>Comment</th><th>Date</th></tr></thead>
+        <thead><tr><th>#</th><th>Rating</th><th>Comment</th><th>Date</th><th>Student Name</th></tr></thead>
         <tbody>
           {% for f in items %}
           <tr>
@@ -66,6 +66,7 @@
             </td>
             <td>{{ f.comment or 'No comment provided' }}</td>
             <td class="text-muted small">{{ f.submitted_at }}</td>
+            <td><b>{{ f.student_name or 'Student' }}</b></td>
           </tr>
           {% endfor %}
         </tbody>
@@ -81,7 +82,7 @@
     {% if subject_items %}
     <div class="table-responsive">
       <table class="table align-middle mb-0">
-        <thead><tr><th>Teacher (Subject)</th><th>Rating</th><th>Comment</th><th>Date</th></tr></thead>
+        <thead><tr><th>Teacher (Subject)</th><th>Rating</th><th>Comment</th><th>Date</th><th>Student Name</th></tr></thead>
         <tbody>
           {% for f in subject_items %}
           <tr>
@@ -92,6 +93,7 @@
             </td>
             <td>{{ f.comment or 'No comment provided' }}</td>
             <td class="text-muted small">{{ f.submitted_at }}</td>
+            <td><b>{{ f.student_name or 'Student' }}</b></td>
           </tr>
           {% endfor %}
         </tbody>

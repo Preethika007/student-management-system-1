@@ -1269,8 +1269,8 @@ def teacher_feedback_page():
                     (uid, key_id, owner_staff_id, label, rating, comment, now_str),
                 )
             conn.close()
-            app_db.publish_realtime("staff", "feedback_submitted", "New anonymous feedback submitted")
-            flash(f"Feedback submitted anonymously for {label}. Thank you!", "success")
+            app_db.publish_realtime("staff", "feedback_submitted", "New feedback submitted")
+            flash(f"Feedback submitted for {label}. Thank you!", "success")
             return redirect('/teacher-feedback')
 
         staff_id = to_number(request.form.get('staff_id'), int)
@@ -1291,7 +1291,7 @@ def teacher_feedback_page():
                 (uid, staff_id, staff_id, "", rating, comment, now_str),
             )
         conn.close()
-        app_db.publish_realtime("staff", "feedback_submitted", "New anonymous feedback submitted")
+        app_db.publish_realtime("staff", "feedback_submitted", "New feedback submitted")
         flash(f"Feedback submitted privately to {valid_staff['name']}. Thank you!", "success")
         return redirect('/teacher-feedback')
 
@@ -1381,18 +1381,22 @@ def staff_feedback_page():
 
     me = conn.execute("SELECT name FROM users WHERE id = ?", (me_id,)).fetchone()
     rows = conn.execute(
-        "SELECT teacher_id, teacher_label, rating, comment, submitted_at "
-        "FROM teacher_feedback "
-        "WHERE staff_id = ? "
-        "ORDER BY id DESC",
+        "SELECT tf.teacher_id, tf.teacher_label, tf.rating, tf.comment, tf.submitted_at, "
+        "COALESCE(u.name, 'Student') AS student_name "
+        "FROM teacher_feedback tf "
+        "LEFT JOIN users u ON u.id = tf.student_id "
+        "WHERE tf.staff_id = ? "
+        "ORDER BY tf.id DESC",
         (me_id,),
     ).fetchall()
     # Also allow mentor to see feedback for unlinked default teachers (staff_id IS NULL)
     unlinked_rows = conn.execute(
-        "SELECT teacher_id, teacher_label, rating, comment, submitted_at "
-        "FROM teacher_feedback "
-        "WHERE staff_id IS NULL AND teacher_id < 0 "
-        "ORDER BY id DESC",
+        "SELECT tf.teacher_id, tf.teacher_label, tf.rating, tf.comment, tf.submitted_at, "
+        "COALESCE(u.name, 'Student') AS student_name "
+        "FROM teacher_feedback tf "
+        "LEFT JOIN users u ON u.id = tf.student_id "
+        "WHERE tf.staff_id IS NULL AND tf.teacher_id < 0 "
+        "ORDER BY tf.id DESC",
     ).fetchall()
     all_staff = [
         dict(r) for r in conn.execute(
