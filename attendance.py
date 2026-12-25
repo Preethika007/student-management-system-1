@@ -148,7 +148,7 @@ def attendance_page():
         boxes += f'<div class="box" style="background:{color}"><b>{n}</b><br><small>{status}</small></div>'
     total = present + absent
     percent = round(present * 100 / total) if total else 0
-    return f"""<!doctype html><meta charset="utf-8"><title>Attendance</title>
+    return f"""<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Attendance</title>
 <style>
 *{{box-sizing:border-box}}
 body{{margin:0;font-family:Arial,sans-serif;background:#eef2f7;color:#1f2937}}
@@ -159,15 +159,17 @@ nav a{{display:flex;flex-direction:column;align-items:center;gap:4px;padding:12p
 nav a .ico{{font-size:20px}}
 nav a:hover{{background:rgba(255,255,255,.15)}}
 nav a.on{{background:#fbc531;color:#1f2937;font-weight:bold}}
-main{{margin-left:112px;padding:12px;height:calc(100vh - 58px);display:flex;flex-direction:column;gap:10px}}
-.top{{display:flex;flex-wrap:wrap;align-items:center;gap:24px}}
+main{{margin-left:112px;padding:12px;min-height:calc(100vh - 58px);display:flex;flex-direction:column;gap:10px}}
+.top{{display:flex;flex-wrap:wrap;align-items:center;gap:16px}}
 .alert{{border-radius:12px;padding:14px;color:white;background:#c62828;font-weight:bold}}
-.full{{flex:1;display:flex}}
+.full{{flex:1;display:flex;overflow-x:auto}}
 .card{{background:#fff;border-radius:12px;padding:12px 16px}}
-.grid{{display:grid;grid-template-columns:repeat(7,1fr);gap:6px;text-align:center;flex:1;grid-auto-rows:1fr}}
-.box{{border-radius:8px;padding:6px 0;color:white;min-height:44px}}
+.grid{{display:grid;grid-template-columns:repeat(7,1fr);gap:6px;text-align:center;flex:1;grid-auto-rows:minmax(48px,1fr);min-width:300px}}
+.box{{border-radius:8px;padding:6px 2px;color:white;min-height:44px;font-size:13px}}
+.box small{{font-size:10px;display:block;overflow:hidden;text-overflow:ellipsis}}
 .box[style*="e0e0e0"]{{color:#555}}
-</style>
+@media(max-width:700px){{.grid{{gap:4px}}.box{{font-size:11px;padding:4px 1px;min-height:40px}}.box small{{font-size:9px}}}}
+</style></head><body>
 <header>EduTrack - Attendance</header>
 <nav>
 <div class="brand">EDUTRACK</div>
@@ -180,9 +182,9 @@ main{{margin-left:112px;padding:12px;height:calc(100vh - 58px);display:flex;flex
 <main>
 <div class="card top"><form>Month: <input type="month" name="month" value="{first:%Y-%m}" onchange="this.form.submit()"></form>
 <b>{first:%B %Y} : {percent}%</b><span>Present: {present} &nbsp; Absent: {absent}</span></div>
-<div class="card full"><div class="grid"><b>Sun</b><b>Mon</b><b>Tue</b><b>Wed</b><b>Thu</b><b>Fri</b><b>Sat</b>{boxes}</div></div>
+<div class="card full"><div class="grid cal-grid"><b>Sun</b><b>Mon</b><b>Tue</b><b>Wed</b><b>Thu</b><b>Fri</b><b>Sat</b>{boxes}</div></div>
 {low_alert(marked)}
-</main>"""
+</main></body></html>"""
 
 # ---------------- MARKS & RESULTS PAGE ----------------
 DEMO = os.environ.get("ENABLE_DEMO_DATA", "false").lower() == "true"

@@ -669,25 +669,25 @@ def student_dashboard():
 def student_upload_photo():
     if app_db.is_staff_preview():
         flash("Read-only preview mode — cannot change photo here.", "error")
-        return redirect("/student-dashboard")
+        return redirect("/student-home")
     if session.get("role") != "student" or not session.get("user_id"):
         return redirect("/student-login")
     uid = session["user_id"]
     f = request.files.get("photo")
     if not f or not f.filename:
         flash("Please choose a photo file (JPG, PNG, or WEBP).", "error")
-        return redirect("/student-dashboard")
+        return redirect("/student-home")
     ext = os.path.splitext(f.filename)[1].lower()
     if ext not in (".jpg", ".jpeg", ".png", ".webp"):
         flash("Only JPG, PNG, or WEBP photos are allowed.", "error")
-        return redirect("/student-dashboard")
+        return redirect("/student-home")
     data = f.read(5 * 1024 * 1024 + 1)
     if len(data) > 5 * 1024 * 1024:
         flash("Photo is too large (max 5 MB).", "error")
-        return redirect("/student-dashboard")
+        return redirect("/student-home")
     if not data:
         flash("Uploaded file is empty.", "error")
-        return redirect("/student-dashboard")
+        return redirect("/student-home")
 
     import secrets as _secrets
     new_name = _secrets.token_hex(12) + ext
@@ -712,7 +712,7 @@ def student_upload_photo():
         app_db.delete_stored_file("photos", old_photo)
     app_db.publish_realtime("staff", "profile_photo", "Student updated profile picture", student_id=uid)
     flash("Profile picture updated!", "success")
-    return redirect("/student-dashboard")
+    return redirect("/student-home")
 
 
 @app.route("/student-avatar/<int:user_id>")

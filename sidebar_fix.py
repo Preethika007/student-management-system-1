@@ -34,17 +34,26 @@ NAV_ITEMS = [
 ]
 
 UNIFIED_CSS = """<style id="edutrack-unified-sidebar-css">
+html, body {
+  width: 100% !important;
+  min-height: 100vh !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  overflow-x: hidden !important;
+  box-sizing: border-box !important;
+}
 header, .topbar {
+  width: 100% !important;
   height: 58px !important;
   min-height: 58px !important;
-  padding: 0 24px !important;
+  padding: 0 20px !important;
   display: flex !important;
   align-items: center !important;
   justify-content: space-between !important;
   background: #1a1f6b !important;
   color: #fff !important;
   font-family: Arial, sans-serif !important;
-  font-size: 20px !important;
+  font-size: 19px !important;
   font-weight: 700 !important;
   position: sticky !important;
   top: 0 !important;
@@ -53,7 +62,9 @@ header, .topbar {
 }
 .layout {
   display: block !important;
+  width: 100% !important;
   min-height: calc(100vh - 58px) !important;
+  box-sizing: border-box !important;
 }
 nav#edutrack-nav {
   position: fixed !important;
@@ -123,12 +134,21 @@ nav#edutrack-nav a.on {
 }
 main, main.content {
   margin-left: 116px !important;
-  width: auto !important;
+  width: calc(100% - 116px) !important;
   max-width: none !important;
   min-width: 0 !important;
+  min-height: calc(100vh - 58px) !important;
   box-sizing: border-box !important;
 }
+main .card, main .panel {
+  max-width: 100% !important;
+  overflow-x: auto;
+}
 @media (max-width: 700px) {
+  header, .topbar {
+    padding: 0 14px !important;
+    font-size: 16px !important;
+  }
   nav#edutrack-nav {
     position: sticky !important;
     top: 58px !important;
@@ -140,16 +160,37 @@ main, main.content {
     overflow-x: auto !important;
     overflow-y: hidden !important;
     padding: 0 !important;
+    -webkit-overflow-scrolling: touch !important;
   }
   nav#edutrack-nav .brand { display: none !important; }
   nav#edutrack-nav a {
-    width: 78px !important;
-    min-width: 78px !important;
-    height: 54px !important;
-    min-height: 54px !important;
+    width: 74px !important;
+    min-width: 74px !important;
+    height: 52px !important;
+    min-height: 52px !important;
+    font-size: 10px !important;
   }
   main, main.content {
     margin-left: 0 !important;
+    width: 100% !important;
+    padding: 12px !important;
+  }
+  .grid:not(.cal-grid) {
+    grid-template-columns: 1fr !important;
+  }
+  .cal-grid {
+    grid-template-columns: repeat(7, 1fr) !important;
+  }
+  table {
+    font-size: 13px !important;
+  }
+  .hc-line {
+    flex-wrap: wrap !important;
+    gap: 8px !important;
+  }
+  .rings {
+    grid-template-columns: repeat(2, 1fr) !important;
+    gap: 10px !important;
   }
 }
 </style>"""

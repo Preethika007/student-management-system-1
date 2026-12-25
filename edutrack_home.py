@@ -283,7 +283,14 @@ def student_home():
                 avatar_url = url_for("student_avatar", user_id=aid)
         finally:
             con.close()
-    return render_template("student_home.html", d=shown, age=age(data.get("dob")), sections=SECTIONS, avatar_url=avatar_url)
+    return render_template(
+        "student_home.html",
+        d=shown,
+        age=age(data.get("dob")),
+        sections=SECTIONS,
+        avatar_url=avatar_url,
+        staff_preview=app_db.is_staff_preview(),
+    )
 
 
 @bp.route("/student-photo/<cid>")

@@ -19,7 +19,7 @@
   .sidebar .nav .ico { font-size: 20px; }
   .sidebar .nav:hover { background: rgba(255,255,255,.15); }
   .sidebar .nav.active { background: #fbc531; color: #1f2937; font-weight: bold; }
-  .content { flex: 1; padding: 20px; max-width: 1000px; }
+  .content { flex: 1; padding: 20px; width: 100%; max-width: none; }
 
   .panel { background: #fff; border-radius: 14px; padding: 20px; margin-bottom: 20px; box-shadow: 0 1px 4px rgba(0,0,0,.08); }
   .panel h2 { margin: 0 0 14px; font-size: 18px; }
@@ -93,27 +93,12 @@
   <main class="content">
 
     <div class="panel hero-card">
-      {% with messages = get_flashed_messages(with_categories=true) %}
-        {% for cat, m in messages %}
-          <div style="margin-bottom:12px;padding:9px 14px;border-radius:8px;font-size:13px;font-weight:600;background:{{ '#fde8e6' if cat == 'error' else '#dcfce7' }};color:{{ '#991b1b' if cat == 'error' else '#166534' }}">{{ m }}</div>
-        {% endfor %}
-      {% endwith %}
       <div class="hc-top">
-        <div style="display:flex;flex-direction:column;align-items:center;gap:6px;flex-shrink:0">
-          {% if avatar_url %}
-            <img class="avatar" src="{{ avatar_url }}" alt="Profile picture" style="object-fit:cover;border:3px solid #e0e7ff">
-          {% else %}
-            <div class="avatar">{{ initials }}</div>
-          {% endif %}
-          {% if not staff_view and not staff_preview %}
-          <form method="POST" action="/student/upload-photo" enctype="multipart/form-data" style="margin:0">
-            <label style="cursor:pointer;display:inline-block;padding:4px 10px;border-radius:999px;background:#eef2ff;color:#1e3a8a;border:1px solid #c7d2fe;font-size:11px;font-weight:700">
-              {{ 'Change Photo' if avatar_url else 'Upload Photo' }}
-              <input type="file" name="photo" accept=".jpg,.jpeg,.png,.webp" style="display:none" onchange="this.form.submit()">
-            </label>
-          </form>
-          {% endif %}
-        </div>
+        {% if avatar_url %}
+          <img class="avatar" src="{{ avatar_url }}" alt="Profile picture" style="object-fit:cover;border:3px solid #e0e7ff">
+        {% else %}
+          <div class="avatar">{{ initials }}</div>
+        {% endif %}
         <div>
           <div class="hc-name">{{ p['name'] }}</div>
           <div class="hc-dept">{{ p['department'] or 'Department not set' }}</div>
