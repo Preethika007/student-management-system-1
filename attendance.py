@@ -75,44 +75,6 @@ def low_alert(marked):
 
 # Adds the Attendance button below Dashboard in the left menu
 MENU = """<script>
-// Makes the Home page sidebar look exactly like the Dashboard sidebar
-(function(){
-  if (location.pathname !== '/student-home') return;
-  var nav = document.querySelector('nav');
-  if (!nav) return;
-  var st = document.createElement('style');
-  st.textContent = 'nav{flex:0 0 112px !important;background:#6d46a8 !important;padding-top:14px !important}'
-    + 'nav a{display:flex !important;flex-direction:column;align-items:center;gap:4px;padding:12px 4px !important;font-size:11px !important;font-weight:normal !important;color:#fff;text-decoration:none}'
-    + 'nav a:hover{background:rgba(255,255,255,.15)}'
-    + 'nav a.on{background:#fbc531 !important;color:#1f2937 !important;font-weight:bold !important}'
-    + 'nav .ico{font-size:20px}'
-    + 'nav .brand{color:#fff;font-weight:bold;font-size:12px;letter-spacing:1px;padding:0 4px 12px;margin:0 12px 6px;border-bottom:1px solid rgba(255,255,255,.3)}';
-  document.head.appendChild(st);
-  var b = document.createElement('div');
-  b.className = 'brand';
-  b.textContent = 'EDUTRACK';
-  nav.insertBefore(b, nav.firstChild);
-  var icons = {'Home': '&#127968;', 'Dashboard': '&#128202;'};
-  Array.from(nav.querySelectorAll('a')).forEach(function(a){
-    var t = a.textContent.trim();
-    if (icons[t] && !a.querySelector('.ico')) a.innerHTML = '<span class="ico">' + icons[t] + '</span>' + t;
-  });
-})();
-
-(function(){
-  var links = Array.from(document.querySelectorAll('a'));
-  function find(t){ return links.find(function(a){ return a.textContent.trim().endsWith(t); }); }
-  var home = find('Home'), dash = find('Dashboard');
-  // copy a menu link that is not highlighted
-  var plain = location.pathname === '/student-home' ? dash : home;
-  var a = plain ? plain.cloneNode(false) : document.createElement('a');
-  a.removeAttribute('id');
-  a.href = '/attendance';
-  a.innerHTML = '<div style="font-size:22px">&#128197;</div>Attendance';
-  if (dash) { dash.after(a); var m = a.cloneNode(false); m.href = '/marks'; m.innerHTML = '<div style="font-size:22px">&#127891;</div>Marks'; a.after(m); var c = a.cloneNode(false); c.href = '/certificates'; c.innerHTML = '<div style=\"font-size:22px\">&#127942;</div>Certificates'; m.after(c); }
-  else { a.style.cssText = 'position:fixed;left:10px;bottom:20px;background:orange;padding:12px'; document.body.appendChild(a); }
-})();
-
 // Makes the dashboard cover the full width (removes the right side gap)
 (function(){
   var title = Array.from(document.querySelectorAll('body *')).find(function(e){ return !e.children.length && e.textContent.trim() === 'Academic snapshot'; });

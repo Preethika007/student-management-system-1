@@ -395,8 +395,5 @@ def setup(app):
 
     @app.after_request
     def add_leave_link(response):
-        if request.path in NAV_PAGES and response.status_code == 200 and response.mimetype == "text/html":
-            page = response.get_data(as_text=True)
-            page = page.replace("</body>", NAV_JS + "</body>") if "</body>" in page else page + NAV_JS
-            response.set_data(page)
+        # Superseded by canonical server-side sidebar_fix.setup(app)
         return response

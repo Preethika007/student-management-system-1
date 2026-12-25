@@ -42,12 +42,7 @@ input:focus,select:focus{outline:2px solid #243a8f33;border-color:#243a8f}
 
 <header>
   <b>EduTrack - {% if mode == 'add' %}Add student{% elif mode == 'self' %}Edit my profile{% else %}Edit student{% endif %}</b>
-  <div class="hbtns">
-    {% if mode == 'edit' %}
-    <a class="preview" href="/view-student/{{ s.id }}">&#128065; View as Student</a>
-    {% endif %}
-    <a href="{{ '/student-dashboard' if mode == 'self' else '/staff-dashboard' }}">&larr; Back</a>
-  </div>
+  <a href="{{ '/student-dashboard' if mode == 'self' else '/staff-dashboard' }}">&larr; Back</a>
 </header>
 <div class="page">
 
@@ -164,6 +159,8 @@ input:focus,select:focus{outline:2px solid #243a8f33;border-color:#243a8f}
     <span class="ic">&#128203;</span><span><b>Exams</b><small>Add, edit or delete exam schedule</small></span></a>
   <a class="tile" style="--c:#db2777" href="/staff-hall-ticket/{{ s.id }}">
     <span class="ic">&#127915;</span><span><b>Hall Ticket</b><small>Edit hall, seat, exam title &amp; approve</small></span></a>
+  <a class="tile" style="--c:#0284c7" href="/staff-timetable?student_id={{ s.id }}">
+    <span class="ic">&#128198;</span><span><b>Time Table</b><small>Edit Mon&ndash;Fri periods &amp; times</small></span></a>
   <a class="tile" style="--c:#c0392b" href="/staff-events">
     <span class="ic">&#127881;</span><span><b>Events &amp; Clubs</b><small>All students</small></span></a>
 </div>

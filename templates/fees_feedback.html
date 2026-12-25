@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Fees & Feedback</title>
+<title>Fees - EduTrack</title>
 <style>
   *{box-sizing:border-box;margin:0;padding:0;font-family:Segoe UI,Arial,sans-serif}
   body{background:#eef0fb}
@@ -48,7 +48,7 @@
 </head>
 <body>
 
-<div class="topbar">EduTrack - Fees & Feedback</div>
+<div class="topbar">EduTrack - Fees</div>
 
 <div class="layout">
 
@@ -82,7 +82,6 @@
     <div class="tabs">
       <button class="tab-btn" id="b-summary"  onclick="showTab('summary')">Fee Summary</button>
       <button class="tab-btn" id="b-history"  onclick="showTab('history')">Payment History</button>
-      <button class="tab-btn" id="b-feedback" onclick="showTab('feedback')">Teacher Feedback</button>
     </div>
 
     <!-- FEE SUMMARY -->
@@ -125,47 +124,18 @@
       </table>
     </div>
 
-    <!-- TEACHER FEEDBACK -->
-    <div class="panel" id="feedback">
-      <p style="color:#777;margin-bottom:12px">Your feedback is anonymous and visible only to the management.</p>
-      <table>
-        <tr><th>Teacher</th><th>Subject</th><th>Rating</th><th>Comment</th><th>Action</th></tr>
-        {% for t in teachers %}
-        <tr>
-          {% if t.id in done %}
-            <td>{{ t.name }}</td><td>{{ t.subject }}</td><td colspan="2">-</td>
-            <td><span class="badge paid">Submitted</span></td>
-          {% else %}
-          <form method="POST">
-            <input type="hidden" name="action" value="feedback">
-            <input type="hidden" name="teacher_id" value="{{ t.id }}">
-            <td>{{ t.name }}</td><td>{{ t.subject }}</td>
-            <td>
-              <div class="stars">
-                {% for i in [5,4,3,2,1] %}
-                <input type="radio" id="s{{ t.id }}-{{ i }}" name="rating" value="{{ i }}" required>
-                <label for="s{{ t.id }}-{{ i }}">★</label>
-                {% endfor %}
-              </div>
-            </td>
-            <td><input class="fb-input" name="comment" placeholder="Optional comment"></td>
-            <td><button class="btn btn-main">Submit</button></td>
-          </form>
-          {% endif %}
-        </tr>
-        {% endfor %}
-      </table>
-    </div>
-
   </main>
 </div>
 
 <script>
 function showTab(id){
-  document.querySelectorAll('.panel').forEach(p => p.classList.remove('active'));
-  document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
-  document.getElementById(id).classList.add('active');
-  document.getElementById('b-' + id).classList.add('active');
+  var p = document.getElementById(id);
+  var b = document.getElementById('b-' + id);
+  if (!p || !b) { id = 'summary'; p = document.getElementById(id); b = document.getElementById('b-' + id); }
+  document.querySelectorAll('.panel').forEach(x => x.classList.remove('active'));
+  document.querySelectorAll('.tab-btn').forEach(x => x.classList.remove('active'));
+  p.classList.add('active');
+  b.classList.add('active');
 }
 showTab('{{ tab }}');
 </script>

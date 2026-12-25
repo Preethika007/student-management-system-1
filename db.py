@@ -493,7 +493,26 @@ def init_all_dbs():
                 rating INTEGER NOT NULL,
                 comment TEXT DEFAULT '',
                 submitted_at TEXT NOT NULL,
+                staff_id INTEGER,
                 UNIQUE(student_id, teacher_id)
+            )""")
+            add_missing_columns(conn, "teacher_feedback", {"staff_id": "INTEGER"})
+
+            conn.execute(f"""CREATE TABLE IF NOT EXISTS timetable (
+                id {pk},
+                mentor_id INTEGER NOT NULL,
+                day_num INTEGER NOT NULL,
+                period_num INTEGER NOT NULL,
+                subject TEXT DEFAULT '',
+                cell_type TEXT DEFAULT 'normal',
+                UNIQUE(mentor_id, day_num, period_num)
+            )""")
+            conn.execute("""CREATE TABLE IF NOT EXISTS timetable_slots (
+                mentor_id INTEGER NOT NULL,
+                period_num INTEGER NOT NULL,
+                label TEXT NOT NULL,
+                time_range TEXT NOT NULL,
+                PRIMARY KEY(mentor_id, period_num)
             )""")
             conn.execute(f"""CREATE TABLE IF NOT EXISTS stored_files (
                 bucket TEXT NOT NULL,

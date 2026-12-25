@@ -146,57 +146,20 @@
           <thead>
             <tr>
               <th>Day</th>
-              <th>Period 1<small>9:00 - 9:50</small></th>
-              <th>Period 2<small>9:50 - 10:40</small></th>
-              <th>Period 3<small>10:50 - 11:40</small></th>
-              <th>Period 4<small>11:40 - 12:30</small></th>
-              <th>Period 5<small>1:30 - 2:20</small></th>
-              <th>Period 6<small>2:20 - 3:10</small></th>
+              {% for sl in timetable_slots %}
+              <th>{{ sl['label'] }}<small>{{ sl['time_range'] }}</small></th>
+              {% endfor %}
             </tr>
           </thead>
           <tbody>
-            <tr data-day="1">
-              <td class="day">Mon</td>
-              <td>Advanced Algorithms</td>
-              <td>Machine Learning</td>
-              <td>Cloud Computing</td>
-              <td>Research Methods</td>
-              <td class="lab" colspan="2">ML Lab</td>
+            {% for row in timetable_rows %}
+            <tr data-day="{{ row['day_num'] }}">
+              <td class="day">{{ row['day_name'] }}</td>
+              {% for cell in row['cells'] %}
+              <td class="{{ 'lab' if cell['cell_type'] == 'lab' else ('free' if cell['cell_type'] == 'free' else '') }}">{{ cell['subject'] or '-' }}</td>
+              {% endfor %}
             </tr>
-            <tr data-day="2">
-              <td class="day">Tue</td>
-              <td>Machine Learning</td>
-              <td>Data Mining</td>
-              <td>Advanced Algorithms</td>
-              <td>Cloud Computing</td>
-              <td>Research Methods</td>
-              <td class="free">Library</td>
-            </tr>
-            <tr data-day="3">
-              <td class="day">Wed</td>
-              <td>Cloud Computing</td>
-              <td>Advanced Algorithms</td>
-              <td>Data Mining</td>
-              <td>Machine Learning</td>
-              <td class="lab" colspan="2">Cloud Lab</td>
-            </tr>
-            <tr data-day="4">
-              <td class="day">Thu</td>
-              <td>Research Methods</td>
-              <td>Cloud Computing</td>
-              <td>Machine Learning</td>
-              <td>Data Mining</td>
-              <td>Advanced Algorithms</td>
-              <td class="free">Mentor hour</td>
-            </tr>
-            <tr data-day="5">
-              <td class="day">Fri</td>
-              <td>Data Mining</td>
-              <td>Research Methods</td>
-              <td>Advanced Algorithms</td>
-              <td>Machine Learning</td>
-              <td class="lab" colspan="2">Project Work</td>
-            </tr>
+            {% endfor %}
           </tbody>
         </table>
       </div>

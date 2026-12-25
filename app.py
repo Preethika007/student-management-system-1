@@ -165,8 +165,88 @@ def build_rings(p):
     ]
 
 
+DEFAULT_TIMETABLE_SLOTS = [
+    (1, "Period 1", "9:00 - 9:50"),
+    (2, "Period 2", "9:50 - 10:40"),
+    (3, "Period 3", "10:50 - 11:40"),
+    (4, "Period 4", "11:40 - 12:30"),
+    (5, "Period 5", "1:30 - 2:20"),
+    (6, "Period 6", "2:20 - 3:10"),
+]
+
+DEFAULT_TIMETABLE_DATA = {
+    1: ("Mon", [
+        ("Advanced Algorithms", "normal"), ("Machine Learning", "normal"),
+        ("Cloud Computing", "normal"), ("Research Methods", "normal"),
+        ("ML Lab", "lab"), ("ML Lab", "lab"),
+    ]),
+    2: ("Tue", [
+        ("Machine Learning", "normal"), ("Data Mining", "normal"),
+        ("Advanced Algorithms", "normal"), ("Cloud Computing", "normal"),
+        ("Research Methods", "normal"), ("Library", "free"),
+    ]),
+    3: ("Wed", [
+        ("Cloud Computing", "normal"), ("Advanced Algorithms", "normal"),
+        ("Data Mining", "normal"), ("Machine Learning", "normal"),
+        ("Cloud Lab", "lab"), ("Cloud Lab", "lab"),
+    ]),
+    4: ("Thu", [
+        ("Research Methods", "normal"), ("Cloud Computing", "normal"),
+        ("Machine Learning", "normal"), ("Data Mining", "normal"),
+        ("Advanced Algorithms", "normal"), ("Mentor hour", "free"),
+    ]),
+    5: ("Fri", [
+        ("Data Mining", "normal"), ("Research Methods", "normal"),
+        ("Advanced Algorithms", "normal"), ("Machine Learning", "normal"),
+        ("Project Work", "lab"), ("Project Work", "lab"),
+    ]),
+}
+
+
+def get_timetable_data(conn, mentor_id):
+    """Load mentor's custom timetable, falling back to default periods & subjects."""
+    slot_map = {}
+    cell_map = {}
+    if mentor_id:
+        for r in conn.execute(
+            "SELECT period_num, label, time_range FROM timetable_slots WHERE mentor_id = ?",
+            (mentor_id,),
+        ).fetchall():
+            slot_map[int(r["period_num"])] = (r["label"], r["time_range"])
+        for r in conn.execute(
+            "SELECT day_num, period_num, subject, cell_type FROM timetable WHERE mentor_id = ?",
+            (mentor_id,),
+        ).fetchall():
+            cell_map[(int(r["day_num"]), int(r["period_num"]))] = (
+                r["subject"] or "",
+                r["cell_type"] or "normal",
+            )
+
+    slots = []
+    for pnum, dlabel, dtime in DEFAULT_TIMETABLE_SLOTS:
+        label, trange = slot_map.get(pnum, (dlabel, dtime))
+        slots.append({"period_num": pnum, "label": label, "time_range": trange})
+
+    rows = []
+    for day_num in range(1, 6):
+        day_name, defaults = DEFAULT_TIMETABLE_DATA[day_num]
+        cells = []
+        for idx in range(6):
+            pnum = idx + 1
+            dsubj, dtype = defaults[idx]
+            subj, ctype = cell_map.get((day_num, pnum), (dsubj, dtype))
+            cells.append({"period_num": pnum, "subject": subj, "cell_type": ctype})
+        rows.append({"day_num": day_num, "day_name": day_name, "cells": cells})
+    return slots, rows
+
+
 def render_profile(p, staff_view):
     initials = "".join(part[0] for part in p["name"].split()[:2]).upper() or "?"
+    conn = get_db()
+    try:
+        tt_slots, tt_rows = get_timetable_data(conn, p["mentor_id"])
+    finally:
+        conn.close()
     return render_template(
         "student_profile.html",
         p=p,
@@ -174,6 +254,8 @@ def render_profile(p, staff_view):
         year_now=year_number(p["year"]),
         initials=initials,
         staff_view=staff_view,
+        timetable_slots=tt_slots,
+        timetable_rows=tt_rows,
     )
 
 
@@ -456,6 +538,7 @@ ALLOWED_PREVIEW_TARGETS = (
     "/marks",
     "/certificates",
     "/fees_feedback",
+    "/teacher-feedback",
     "/leave",
     "/exam_schedule",
     "/exam_schedule#hall",
@@ -951,37 +1034,7 @@ nav a.on{background:#fbc531 !important;color:#1f2937 !important;font-weight:bold
 
 @app.after_request
 def unify_sidebar(resp):
-    try:
-        if resp.mimetype != 'text/html' or resp.direct_passthrough:
-            return resp
-        html = resp.get_data(as_text=True)
-        m = re.search(r'<nav\b[^>]*>(.*?)</nav>', html, re.S | re.I)
-        if not m or 'Certificates' not in m.group(1):
-            return resp
-        path = request.path
-        if path != '/exam_schedule':
-            for href, inner in re.findall(
-                    r'<a\b[^>]*href=["\']([^"\']+)["\'][^>]*>(.*?)</a>',
-                    m.group(1), re.S | re.I):
-                label = re.sub(r'<[^>]+>', '', inner)
-                label = re.sub(r'[^A-Za-z ]', '', label).strip().lower()
-                if label and 'exam' not in label and 'hall' not in label:
-                    NAV_HREFS[label] = href
-        items = ''
-        for label, icon, default in NAV_ITEMS:
-            href = NAV_HREFS.get(label.lower(), default)
-            cls = ''
-            if label == 'Exams' and path == '/exam_schedule':
-                cls = ' class="on"'
-            elif label not in ('Exams', 'Hall Ticket') and href.split('#')[0] == path:
-                cls = ' class="on"'
-            nid = ' id="nav-exams"' if label == 'Exams' else (' id="nav-hall"' if label == 'Hall Ticket' else '')
-            items += '<a href="%s"%s%s><span>%s</span>%s</a>' % (href, nid, cls, icon, label)
-        new_nav = NAV_CSS + '<nav><div class="brand">EDUTRACK</div>' + items + '</nav>'
-        html = html[:m.start()] + new_nav + html[m.end():]
-        resp.set_data(html)
-    except Exception:
-        pass
+    # Superseded by canonical server-side sidebar_fix.setup(app)
     return resp
 STUDENT_PORTAL_PATHS = (
     "/student-home",
@@ -990,6 +1043,7 @@ STUDENT_PORTAL_PATHS = (
     "/marks",
     "/certificates",
     "/fees_feedback",
+    "/teacher-feedback",
     "/leave",
     "/exam_schedule",
     "/events",
@@ -1040,7 +1094,10 @@ def fees_feedback():
         conn.close()
         return redirect("/staff-dashboard" if staff_required() else "/student-login")
     tab = request.args.get('tab', 'summary')
-    if tab not in ('summary', 'history', 'feedback'):
+    if tab == 'feedback':
+        conn.close()
+        return redirect('/teacher-feedback')
+    if tab not in ('summary', 'history'):
         tab = 'summary'
 
     if request.method == 'POST':
@@ -1137,15 +1194,148 @@ def fees_feedback():
 
 @app.after_request
 def add_fees_link(resp):
-    if resp.mimetype != 'text/html' or resp.direct_passthrough:
-        return resp
-    html = resp.get_data(as_text=True)
-    nav_part = html.split('</nav>')[0]
-    if '<nav' in html and '/fees_feedback' not in nav_part:
-        link = '<a href="/fees_feedback"><span class="ico">💰</span>Fees</a>'
-        html = html.replace('</nav>', link + '</nav>', 1)
-        resp.set_data(html)
+    # Superseded by canonical server-side sidebar_fix.setup(app)
     return resp
+
+
+@app.route('/teacher-feedback', methods=['GET', 'POST'])
+def teacher_feedback_page():
+    conn = get_db()
+    uid = _active_student_id(conn)
+    if not uid:
+        conn.close()
+        return redirect("/staff-dashboard" if staff_required() else "/student-login")
+
+    profile = get_profile(conn, uid)
+    mentor_id = profile["mentor_id"] if profile else None
+
+    if request.method == 'POST':
+        if app_db.is_staff_preview():
+            conn.close()
+            flash("Read-only preview mode — cannot submit feedback while previewing.", "error")
+            return redirect('/teacher-feedback')
+        staff_id = to_number(request.form.get('staff_id'), int)
+        rating = to_number(request.form.get('rating'), int)
+        comment = (request.form.get('comment') or '').strip()[:300]
+        valid_staff = conn.execute(
+            "SELECT id, name FROM users WHERE id = ? AND role = 'staff'", (staff_id,)
+        ).fetchone() if staff_id is not None else None
+        if valid_staff and rating is not None and 1 <= rating <= 5:
+            now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+            with conn:
+                conn.execute(
+                    "INSERT INTO teacher_feedback (student_id, teacher_id, staff_id, rating, comment, submitted_at) "
+                    "VALUES (?, ?, ?, ?, ?, ?) "
+                    "ON CONFLICT (student_id, teacher_id) DO UPDATE SET "
+                    "staff_id = EXCLUDED.staff_id, rating = EXCLUDED.rating, "
+                    "comment = EXCLUDED.comment, submitted_at = EXCLUDED.submitted_at",
+                    (uid, staff_id, staff_id, rating, comment, now_str),
+                )
+            conn.close()
+            app_db.publish_realtime("staff", "feedback_submitted", "New anonymous feedback submitted")
+            flash(f"Feedback submitted privately to {valid_staff['name']}. Thank you!", "success")
+        else:
+            conn.close()
+            flash("Please choose a valid staff member and rating (1-5).", "error")
+        return redirect('/teacher-feedback')
+
+    raw_staff = conn.execute(
+        "SELECT id, name FROM users WHERE role = 'staff' ORDER BY name"
+    ).fetchall()
+    # Put student's own mentor at the top
+    staff_list = sorted(
+        [dict(s) for s in raw_staff],
+        key=lambda s: (0 if mentor_id and s["id"] == mentor_id else 1, (s["name"] or "").lower()),
+    )
+    done_rows = conn.execute(
+        "SELECT staff_id, teacher_id FROM teacher_feedback WHERE student_id = ?", (uid,)
+    ).fetchall()
+    done = {int(r["staff_id"] if r["staff_id"] is not None else r["teacher_id"]) for r in done_rows}
+    conn.close()
+    return render_template(
+        "teacher_feedback.html",
+        staff_list=staff_list,
+        mentor_id=mentor_id,
+        done=done,
+        staff_preview=app_db.is_staff_preview(),
+    )
+
+
+@app.route('/staff-feedback')
+def staff_feedback_page():
+    if not staff_required():
+        return redirect('/staff-login')
+    me_id = session["user_id"]
+    conn = get_db()
+    me = conn.execute("SELECT name FROM users WHERE id = ?", (me_id,)).fetchone()
+    rows = conn.execute(
+        "SELECT rating, comment, submitted_at FROM teacher_feedback "
+        "WHERE staff_id = ? ORDER BY id DESC",
+        (me_id,),
+    ).fetchall()
+    conn.close()
+    items = [dict(r) for r in rows]
+    total = len(items)
+    avg_rating = round(sum(i["rating"] for i in items) / total, 1) if total else 0
+    return render_template(
+        "staff_feedback.html",
+        staff_name=me["name"] if me else (session.get("name") or "Staff"),
+        items=items,
+        total=total,
+        avg_rating=avg_rating,
+    )
+
+
+@app.route('/staff-timetable', methods=['GET', 'POST'])
+def staff_timetable():
+    if not staff_required():
+        return redirect('/staff-login')
+    me_id = session["user_id"]
+    raw_sid = request.args.get("student_id", "").strip()
+    conn = get_db()
+    back_url = "/staff-dashboard"
+    if raw_sid.isdigit() and get_my_student(conn, int(raw_sid)) is not None:
+        back_url = f"/edit-student/{raw_sid}"
+
+    if request.method == 'POST':
+        f = request.form
+        with conn:
+            for pnum, dlabel, dtime in DEFAULT_TIMETABLE_SLOTS:
+                trange = (f.get(f"time_{pnum}") or dtime).strip()[:40]
+                conn.execute(
+                    "INSERT INTO timetable_slots (mentor_id, period_num, label, time_range) "
+                    "VALUES (?, ?, ?, ?) "
+                    "ON CONFLICT (mentor_id, period_num) DO UPDATE SET "
+                    "label = EXCLUDED.label, time_range = EXCLUDED.time_range",
+                    (me_id, pnum, dlabel, trange),
+                )
+            for day_num in range(1, 6):
+                for pnum in range(1, 7):
+                    subj = (f.get(f"subj_{day_num}_{pnum}") or "").strip()[:80]
+                    ctype = (f.get(f"type_{day_num}_{pnum}") or "normal").strip()
+                    if ctype not in ("normal", "lab", "free"):
+                        ctype = "normal"
+                    conn.execute(
+                        "INSERT INTO timetable (mentor_id, day_num, period_num, subject, cell_type) "
+                        "VALUES (?, ?, ?, ?, ?) "
+                        "ON CONFLICT (mentor_id, day_num, period_num) DO UPDATE SET "
+                        "subject = EXCLUDED.subject, cell_type = EXCLUDED.cell_type",
+                        (me_id, day_num, pnum, subj, ctype),
+                    )
+        conn.close()
+        app_db.publish_realtime("global", "timetable_updated", "Class time table updated")
+        target = f"/staff-timetable?saved=1" + (f"&student_id={raw_sid}" if raw_sid.isdigit() else "")
+        return redirect(target)
+
+    slots, rows = get_timetable_data(conn, me_id)
+    conn.close()
+    return render_template(
+        "staff_timetable.html",
+        slots=slots,
+        rows=rows,
+        back_url=back_url,
+        saved=request.args.get("saved"),
+    )
 
 
 @app.route('/staff-fees')

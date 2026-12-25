@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Teacher Feedback - EduTrack</title>
+<style>
+  *{box-sizing:border-box;margin:0;padding:0;font-family:Arial,sans-serif}
+  body{background:#eef2f7;color:#1f2937}
+  header{height:58px;background:#1a1f6b;color:#fff;padding:0 24px;font-size:20px;font-weight:bold;display:flex;align-items:center}
+  .layout{display:flex;min-height:calc(100vh - 58px)}
+  nav.sidebar{width:116px;background:#6d46a8;flex-shrink:0}
+  main{flex:1;padding:20px;min-width:0}
+  .flash{padding:12px 16px;border-radius:10px;margin-bottom:14px;background:#d4f5dd;color:#1a7f37;font-weight:600}
+  .flash.err{background:#fde8e6;color:#a32}
+  .card{background:#fff;border-radius:14px;padding:20px;box-shadow:0 1px 4px rgba(0,0,0,.08);margin-bottom:16px;overflow-x:auto}
+  .card h2{font-size:18px;margin-bottom:6px;color:#1a1f6b}
+  .note{font-size:13px;color:#6b7280;margin-bottom:14px}
+  table{width:100%;border-collapse:collapse;min-width:560px}
+  th,td{padding:12px 10px;text-align:left;border-bottom:1px solid #e5e7eb;vertical-align:middle}
+  th{background:#f3f0fa;color:#3f1d61;font-size:14px}
+  .mentor-tag{display:inline-block;margin-left:6px;padding:2px 8px;border-radius:12px;font-size:11px;font-weight:700;background:#ede9fe;color:#5b21b6}
+  .badge{padding:4px 12px;border-radius:20px;font-size:12px;font-weight:600;background:#d4f5dd;color:#1a7f37}
+  .fb-input{width:100%;padding:8px 10px;border:1px solid #cbd5e1;border-radius:8px;font-size:14px}
+  .btn{background:#6d46a8;color:#fff;border:0;padding:8px 18px;border-radius:8px;font-weight:600;cursor:pointer;font-size:14px}
+  .btn:hover{background:#55308c}
+  .stars{display:inline-flex;flex-direction:row-reverse;gap:2px}
+  .stars input{display:none}
+  .stars label{font-size:24px;color:#cbd5e1;cursor:pointer;line-height:1}
+  .stars input:checked ~ label,.stars label:hover,.stars label:hover ~ label{color:#f2b83c}
+</style>
+</head>
+<body>
+<header>EduTrack - Teacher Feedback</header>
+<div class="layout">
+  <nav class="sidebar"></nav>
+  <main>
+    {% with messages = get_flashed_messages(with_categories=true) %}
+      {% for cat, m in messages %}
+        <div class="flash {{ 'err' if cat == 'error' else '' }}">{{ m }}</div>
+      {% endfor %}
+    {% endwith %}
+
+    <div class="card">
+      <h2>Submit Teacher / Mentor Feedback</h2>
+      <p class="note">Your feedback is <b>anonymous</b> and visible <b>only to that specific staff member / mentor</b>.</p>
+      <table>
+        <tr><th>Staff / Mentor</th><th>Rating</th><th>Comment</th><th>Action</th></tr>
+        {% for s in staff_list %}
+        <tr>
+          <td>
+            <b>{{ s.name }}</b>
+            {% if mentor_id and s.id == mentor_id %}<span class="mentor-tag">Your Mentor</span>{% endif %}
+          </td>
+          {% if s.id in done %}
+            <td colspan="2" style="color:#6b7280;font-size:13px">Thank you &mdash; feedback sent privately to {{ s.name }}.</td>
+            <td><span class="badge">Submitted</span></td>
+          {% elif staff_preview %}
+            <td colspan="2" style="color:#6b7280;font-size:13px">Read-only preview mode</td>
+            <td>-</td>
+          {% else %}
+          <form method="POST" action="/teacher-feedback">
+            <input type="hidden" name="staff_id" value="{{ s.id }}">
+            <td>
+              <div class="stars">
+                {% for i in [5,4,3,2,1] %}
+                <input type="radio" id="s{{ s.id }}-{{ i }}" name="rating" value="{{ i }}" required>
+                <label for="s{{ s.id }}-{{ i }}" title="{{ i }} star{{ 's' if i > 1 else '' }}">&#9733;</label>
+                {% endfor %}
+              </div>
+            </td>
+            <td><input class="fb-input" name="comment" maxlength="300" placeholder="Write optional anonymous feedback"></td>
+            <td><button class="btn" type="submit">Submit</button></td>
+          </form>
+          {% endif %}
+        </tr>
+        {% else %}
+        <tr><td colspan="4" style="text-align:center;color:#6b7280;padding:20px">No staff members available yet.</td></tr>
+        {% endfor %}
+      </table>
+    </div>
+  </main>
+</div>
+</body>
+</html>

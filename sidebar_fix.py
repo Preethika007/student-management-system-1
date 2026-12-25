@@ -1,107 +1,224 @@
+"""Canonical fixed-size left sidebar injected server-side across ALL student pages."""
+import re
 from flask import request
 
-# These two pages get their sidebar buttons added by the browser later,
-# so the script must always be added to them.
-ALWAYS = ("/student-home", "/student-dashboard")
+STUDENT_PAGES = (
+    "/student-home",
+    "/student-dashboard",
+    "/attendance",
+    "/marks",
+    "/certificates",
+    "/fees_feedback",
+    "/teacher-feedback",
+    "/leave",
+    "/exam_schedule",
+    "/events",
+)
 
-SCRIPT = """
-<script id="sidebar-fix">
-(function () {
-  var items = [
-    ['Home', '\\uD83C\\uDFE0', '/student-home'],
-    ['Dashboard', '\\uD83D\\uDCCA', '/student-dashboard'],
-    ['Attendance', '\\uD83D\\uDCC5', '/attendance'],
-    ['Marks', '\\uD83C\\uDF93', '/marks'],
-    ['Certificates', '\\uD83C\\uDFC6', '/certificates'],
-    ['Fees', '\\uD83D\\uDCB0', '/fees_feedback'],
-    ['Leave', '\\uD83D\\uDCDD', '/leave'],
-    ['Exams', '\\uD83D\\uDCCB', '/exam_schedule'],
-    ['Hall Ticket', '\\uD83C\\uDFAB', '/exam_schedule#hall'],
-    ['Events', '\\uD83C\\uDF89', '/events'],
-   
-  ];
+NAV_ITEMS = [
+    ("Home", "&#127968;", "/student-home"),
+    ("Dashboard", "&#128202;", "/student-dashboard"),
+    ("Attendance", "&#128197;", "/attendance"),
+    ("Marks", "&#127891;", "/marks"),
+    ("Certificates", "&#127942;", "/certificates"),
+    ("Fees", "&#128176;", "/fees_feedback"),
+    ("Feedback", "&#128172;", "/teacher-feedback"),
+    ("Leave", "&#128221;", "/leave"),
+    ("Exams", "&#128203;", "/exam_schedule"),
+    ("Hall Ticket", "&#127915;", "/exam_schedule#hall"),
+    ("Events", "&#127881;", "/events"),
+]
 
-  function has(el, word) { return el.textContent.indexOf(word) >= 0; }
-
-  function run() {
-    // the sidebar is the block that holds the Certificates (or Dashboard) link
-    var all = Array.prototype.slice.call(document.querySelectorAll('a'));
-    var cert = all.filter(function (a) { return has(a, 'Certificates'); })[0]
-            || all.filter(function (a) { return has(a, 'Dashboard'); })[0];
-    if (!cert) return;
-    var box = cert.parentNode;
-    while (box && box !== document.body && !(has(box, 'Home') && has(box, 'Dashboard'))) box = box.parentNode;
-    if (!box || box === document.body) return;
-    var links = Array.prototype.slice.call(box.querySelectorAll('a'));
-    var here = location.pathname;
-    if (here === '/exam_schedule' && location.hash === '#hall') here += '#hall';
-    var sample = links.filter(function (a) { return a.getAttribute('href') !== here && !a.classList.contains('on') && !a.classList.contains('active'); })[0] || cert;
-    var active = box.querySelector('a.active') ? 'active' : 'on';
-
-    var made = items.map(function (it) {
-      var a = links.filter(function (x) { return has(x, it[0]); })[0];
-      if (!a) {
-        a = sample.cloneNode(true);
-        a.removeAttribute('id');
-        a.removeAttribute('onclick');
-        var icon = a.firstElementChild || document.createElement('span');
-        icon.textContent = it[1];
-        a.textContent = '';
-        a.appendChild(icon);
-        a.appendChild(document.createTextNode(it[0]));
-      }
-      a.setAttribute('href', it[2]);
-      a.classList.toggle(active, it[2] === here);
-      a.hidden = false;
-      a.style.setProperty('display', 'flex', 'important');
-      a.style.setProperty('visibility', 'visible', 'important');
-      a.style.setProperty('flex-shrink', '0');
-      return a;
-    });
-    links.forEach(function (a) { if (made.indexOf(a) < 0) a.remove(); });
-    var parent = cert.parentNode;
-    made.forEach(function (a) { parent.appendChild(a); });
-
-    // line under EDUTRACK on the Exams / Hall Ticket page
-    var brand = box.querySelector('.brand');
-    if (brand && location.pathname === '/exam_schedule') {
-      brand.style.borderBottom = '1px solid rgba(255,255,255,.25)';
-      brand.style.margin = '0 14px 10px';
-    }
-
-    made.forEach(function (a, i) {
-      a.onclick = function (e) {
-        if (location.pathname === '/exam_schedule' && items[i][2].indexOf('/exam_schedule') === 0) {
-          e.preventDefault();
-          history.replaceState(null, '', items[i][2]);
-          location.reload();
-        }
-      };
-    });
+UNIFIED_CSS = """<style id="edutrack-unified-sidebar-css">
+header, .topbar {
+  height: 58px !important;
+  min-height: 58px !important;
+  padding: 0 24px !important;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  background: #1a1f6b !important;
+  color: #fff !important;
+  font-family: Arial, sans-serif !important;
+  font-size: 20px !important;
+  font-weight: 700 !important;
+  position: sticky !important;
+  top: 0 !important;
+  z-index: 200 !important;
+  box-sizing: border-box !important;
+}
+.layout {
+  display: block !important;
+  min-height: calc(100vh - 58px) !important;
+}
+nav#edutrack-nav {
+  position: fixed !important;
+  top: 58px !important;
+  bottom: 0 !important;
+  left: 0 !important;
+  width: 116px !important;
+  min-width: 116px !important;
+  max-width: 116px !important;
+  background: #6d46a8 !important;
+  padding: 12px 0 18px !important;
+  margin: 0 !important;
+  overflow-y: auto !important;
+  overflow-x: hidden !important;
+  z-index: 150 !important;
+  display: flex !important;
+  flex-direction: column !important;
+  align-items: stretch !important;
+  text-align: center !important;
+  box-sizing: border-box !important;
+  font-family: Arial, sans-serif !important;
+}
+nav#edutrack-nav .brand {
+  color: #fff !important;
+  font-weight: 700 !important;
+  font-size: 12px !important;
+  letter-spacing: 1.5px !important;
+  padding: 0 4px 12px !important;
+  margin: 0 12px 6px !important;
+  border-bottom: 1px solid rgba(255,255,255,.3) !important;
+  flex-shrink: 0 !important;
+}
+nav#edutrack-nav a {
+  display: flex !important;
+  flex-direction: column !important;
+  align-items: center !important;
+  justify-content: center !important;
+  gap: 3px !important;
+  width: 100% !important;
+  height: 58px !important;
+  min-height: 58px !important;
+  padding: 6px 4px !important;
+  margin: 0 !important;
+  color: #fff !important;
+  text-decoration: none !important;
+  font-family: Arial, sans-serif !important;
+  font-size: 11px !important;
+  line-height: 1.15 !important;
+  font-weight: 400 !important;
+  box-sizing: border-box !important;
+  flex-shrink: 0 !important;
+  transition: background .12s !important;
+}
+nav#edutrack-nav a .ico {
+  display: block !important;
+  font-size: 20px !important;
+  line-height: 1.1 !important;
+  margin: 0 !important;
+}
+nav#edutrack-nav a:hover {
+  background: rgba(255,255,255,.15) !important;
+}
+nav#edutrack-nav a.on {
+  background: #fbc531 !important;
+  color: #1f2937 !important;
+  font-weight: 700 !important;
+}
+main, main.content {
+  margin-left: 116px !important;
+  width: auto !important;
+  max-width: none !important;
+  min-width: 0 !important;
+  box-sizing: border-box !important;
+}
+@media (max-width: 700px) {
+  nav#edutrack-nav {
+    position: sticky !important;
+    top: 58px !important;
+    bottom: auto !important;
+    width: 100% !important;
+    min-width: 100% !important;
+    max-width: 100% !important;
+    flex-direction: row !important;
+    overflow-x: auto !important;
+    overflow-y: hidden !important;
+    padding: 0 !important;
   }
-  if (document.readyState === 'complete') run();
-  else window.addEventListener('load', run);
-  document.addEventListener('DOMContentLoaded', run);
+  nav#edutrack-nav .brand { display: none !important; }
+  nav#edutrack-nav a {
+    width: 78px !important;
+    min-width: 78px !important;
+    height: 54px !important;
+    min-height: 54px !important;
+  }
+  main, main.content {
+    margin-left: 0 !important;
+  }
+}
+</style>"""
+
+HASH_SYNC_JS = """<script id="edutrack-nav-sync">
+(function(){
+  function syncNav(){
+    var nav = document.getElementById('edutrack-nav');
+    if (!nav) return;
+    if (location.pathname !== '/exam_schedule') return;
+    var isHall = location.hash === '#hall';
+    var ex = document.getElementById('nav-exams');
+    var ht = document.getElementById('nav-hall');
+    if (ex) ex.classList.toggle('on', !isHall);
+    if (ht) ht.classList.toggle('on', isHall);
+  }
+  window.addEventListener('hashchange', syncNav);
+  syncNav();
 })();
-</script>
-"""
+</script>"""
+
+
+def build_nav_html(path):
+    links = []
+    for label, icon, href in NAV_ITEMS:
+        nid = ""
+        cls = ""
+        if label == "Exams":
+            nid = ' id="nav-exams"'
+            if path == "/exam_schedule":
+                cls = ' class="on"'
+        elif label == "Hall Ticket":
+            nid = ' id="nav-hall"'
+        elif href == path:
+            cls = ' class="on"'
+        links.append(
+            f'<a href="{href}"{nid}{cls}><span class="ico">{icon}</span>{label}</a>'
+        )
+    return '<nav id="edutrack-nav"><div class="brand">EDUTRACK</div>' + "".join(links) + "</nav>"
+
+
+_SIDEBAR_RE = re.compile(
+    r'<(?:nav|aside)\b[^>]*>.*?</(?:nav|aside)>',
+    re.S | re.I,
+)
 
 
 def setup(app):
     @app.after_request
     def fix_sidebar(resp):
-        if (resp.mimetype != "text/html" or resp.direct_passthrough
-                or request.path.startswith("/staff")):
+        if (
+            resp.status_code != 200
+            or resp.mimetype != "text/html"
+            or resp.direct_passthrough
+            or request.headers.get("X-Requested-With") == "edutrack-live"
+            or request.path not in STUDENT_PAGES
+        ):
             return resp
+
         html = resp.get_data(as_text=True)
-        if 'id="sidebar-fix"' in html:
-            return resp
-        if request.path not in ALWAYS and "Certificates" not in html:
-            return resp
-        if "</body>" in html:
-            head, tail = html.rsplit("</body>", 1)
-            html = head + SCRIPT + "</body>" + tail
-        else:
-            html += SCRIPT
+        nav_html = build_nav_html(request.path)
+        m = _SIDEBAR_RE.search(html)
+        if m:
+            html = html[:m.start()] + nav_html + html[m.end():]
+        if 'id="edutrack-unified-sidebar-css"' not in html:
+            if "</head>" in html:
+                html = html.replace("</head>", UNIFIED_CSS + "</head>", 1)
+            else:
+                html = UNIFIED_CSS + html
+        if 'id="edutrack-nav-sync"' not in html:
+            if "</body>" in html:
+                html = html.replace("</body>", HASH_SYNC_JS + "</body>", 1)
+            else:
+                html += HASH_SYNC_JS
         resp.set_data(html)
         return resp
