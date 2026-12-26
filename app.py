@@ -280,7 +280,10 @@ def do_login(role, template, dashboard):
     error = None
     info = None
     if request.args.get("registered"):
-        info = "Registration successful! Please wait for staff to activate your account before logging in."
+        if role == "staff":
+            info = "Registration successful! You can log in now."
+        else:
+            info = "Registration successful! Please wait for staff to activate your account before logging in."
     if request.method == "POST":
         email = clean_email(request.form.get("email"))
         password = request.form.get("password", "")
@@ -383,8 +386,6 @@ def register():
         error = None
         valid_mentor_ids = {m["id"]: m["name"] for m in mentors}
         if role == "staff":
-            if request.form.get("staff_code", "").strip() != STAFF_CODE:
-                error = "Wrong staff code"
             active, mentor_id = 1, None
         else:
             role, active = "student", 0
@@ -420,7 +421,7 @@ def register():
                 )
                 app_db.publish_realtime("staff", "user_registered", rt_msg)
                 if role == "staff":
-                    return redirect("/staff-login")
+                    return redirect("/staff-login?registered=1")
                 return redirect("/student-login?registered=1")
             except app_db.IntegrityError:
                 error = "This email is already registered"

@@ -67,12 +67,6 @@
                     </select>
                 </div>
 
-                <div id="staffBox" class="mb-3" style="display:none;">
-                    <label for="staff_code" class="form-label small fw-semibold mb-1">Staff code</label>
-                    <input type="text" id="staff_code" name="staff_code" class="form-control"
-                           placeholder="Enter staff code">
-                </div>
-
                 <button type="submit" class="btn btn-primary w-100 py-2 fw-semibold">Register</button>
             </form>
 
@@ -88,18 +82,6 @@
     </div>
 
     <script>
-        var roleEl = document.getElementById("role");
-        var staffBox = document.getElementById("staffBox");
-        var staffCodeEl = document.getElementById("staff_code");
-
-        function toggleBoxes() {
-            var isStaff = roleEl.value === "staff";
-            if (staffBox) staffBox.style.display = isStaff ? "block" : "none";
-            if (staffCodeEl) staffCodeEl.required = isStaff;
-        }
-        roleEl.addEventListener("change", toggleBoxes);
-        toggleBoxes();
-
         function togglePassword() {
             var p = document.getElementById("password");
             var i = document.getElementById("eyeIcon");
